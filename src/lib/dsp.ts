@@ -229,3 +229,31 @@ export function bandColour(l: number, m: number, h: number, ref: { lo: number; m
   const c = (v: number) => Math.round(34 + 196 * Math.pow(v / max, 1.25));
   return [c(r), c(g), c(b)];
 }
+
+/**
+ * Add one stem into a running stereo sum, growing it if this stem is longer.
+ * Mono stems feed both sides (same as a centred mono source on a mixer).
+ * Works in place so a worker can sum stems as they arrive without holding them all.
+ */
+export function mixInto(sum: [Float32Array, Float32Array] | null, stem: Float32Array[]): [Float32Array, Float32Array] {
+  const a = stem[0];
+  const b = stem[1] ?? stem[0];
+  let [l, r] = sum ?? [new Float32Array(0), new Float32Array(0)];
+  if (a.length > l.length) {
+    const nl = new Float32Array(a.length);
+    const nr = new Float32Array(a.length);
+    nl.set(l);
+    nr.set(r);
+    l = nl;
+    r = nr;
+  }
+  for (let i = 0; i < a.length; i++) { l[i] += a[i]; r[i] += b[i]; }
+  return [l, r];
+}
+
+/** Sum stems sample by sample into one stereo pair. Shorter stems just stop contributing. */
+export function sumStems(stems: Float32Array[][]): [Float32Array, Float32Array] {
+  let sum: [Float32Array, Float32Array] | null = null;
+  for (const s of stems) if (s.length) sum = mixInto(sum, s);
+  return sum ?? [new Float32Array(0), new Float32Array(0)];
+}

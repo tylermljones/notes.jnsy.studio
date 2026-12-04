@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, bandColour, bandReferences } from "../src/lib/dsp.ts";
+import { analyze, bandColour, bandReferences, sumStems } from "../src/lib/dsp.ts";
 
 const sine = (freq: number, amp: number, seconds: number, fs: number) => {
   const x = new Float32Array(Math.round(seconds * fs));
@@ -47,4 +47,29 @@ test("band colours: bass reads red, mids green, highs blue", () => {
   assert.equal(dominant(at(1)), 0);
   assert.equal(dominant(at(3)), 1);
   assert.equal(dominant(at(5)), 2);
+});
+
+test("summing two identical -23 dBFS stems reads about -17 LUFS (+6.02 dB in phase)", () => {
+  const fs = 48000;
+  const ch = sine(997, A23, 20, fs);
+  const stem = [ch, ch.slice()];
+  const a = analyze(sumStems([stem, [ch.slice(), ch.slice()]]), fs);
+  assert.ok(Math.abs(a.integrated - -16.98) < 0.1, `got ${a.integrated}`);
+});
+
+test("a mono stem in the sum feeds both channels", () => {
+  const fs = 48000;
+  const ch = sine(997, A23, 20, fs);
+  const a = analyze(sumStems([[ch], [ch.slice(), ch.slice()]]), fs);
+  assert.ok(Math.abs(a.integrated - -16.98) < 0.1, `got ${a.integrated}`);
+  const [l, r] = sumStems([[ch]]);
+  assert.equal(l[100], r[100]);
+});
+
+test("mixInto grows the sum when a later stem is longer", () => {
+  const short = new Float32Array([1, 1]);
+  const long = new Float32Array([1, 1, 1, 1]);
+  const [l, r] = sumStems([[short], [long, long]]);
+  assert.deepEqual([...l], [2, 2, 1, 1]);
+  assert.deepEqual([...r], [2, 2, 1, 1]);
 });
