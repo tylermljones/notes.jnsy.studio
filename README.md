@@ -3,9 +3,12 @@
 Leave timestamped notes on mixes, so feedback lands at the exact second it's about.
 Lives at **notes.jnsy.studio**. Everything runs and is stored in the browser: no accounts, no server.
 
-## Phase 1 (this build)
+## What it does
 
-- Drop in a WAV, AIFF, FLAC or MP3
+- Drop in a mix, several stems, or a whole folder of stems (up to 16)
+- Stems play back sample-locked, with mute, solo and volume per stem
+- Each stem gets its own waveform lane under a mix lane (the sum of the stems)
+- Notes can be pinned to one stem or to the whole mix
 - RGB frequency waveform (rekordbox-style): lows red (<200 Hz), mids green, highs blue (>2.5 kHz)
 - Waveform height is plotted in LUFS, with reference lines at −6, −9, −14 (streaming target) and −23 behind it
 - Integrated, max short-term, and max momentary loudness (ITU-R BS.1770-4 / EBU R128) and sample peak
@@ -13,16 +16,29 @@ Lives at **notes.jnsy.studio**. Everything runs and is stored in the browser: no
 - Mark notes done, delete them, jump to them from the list or from the markers on the waveform
 - Saved in IndexedDB. Recent tracks are listed on the start screen.
 
-Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `Esc` clear selection
+Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `Home` back to start · `Esc` clear selection
+
+## How stems work
+
+- **Import.** Drop several files or a folder, or use "choose a folder". Only audio files are picked up (`wav aif aiff flac mp3 m4a ogg opus`), and macOS `._` files are skipped. Names are tidied (`03_Vox Lead_bounce.wav` → `vox lead`) and a kind is guessed from the name (drums, bass, keys, synth, guitar, vox, fx, other). Both can be changed later. Lanes follow track numbers if every file has one, otherwise they're grouped by kind.
+- **Checks.** Stems shorter than the rest by more than 50 ms get a warning, since they were probably bounced from a different start point. Very large sessions (over about 1.5 GB of decoded audio) get a memory warning. Stereo files whose left and right are identical are kept as mono, which halves their memory.
+- **Analysis.** Stems are decoded one at a time and measured in a small pool of background workers. The mix lane and the header numbers come from the stems summed together, which is not the same as your mastered bounce.
+- **Playback.** Every stem is scheduled to start on the exact same tick of the audio clock, so they stay locked through play, pause and seek. Mute and solo follow DAW rules: if anything is soloed, only soloed stems play, and mute always wins. Changes fade over a few milliseconds so they don't click.
+- **Notes.** A note goes on the lane where you started dragging, or the lane you last clicked, or the whole mix if neither. Change it any time with the chip next to the note. "Solo on jump" solos a stem note's stem when you click its time.
+- **Colour.** Stem lanes use the same LUFS scale as the mix, and are coloured against the mix's band levels, so a bass stem reads red and hats read blue.
+- **Old projects.** Phase 1 projects are upgraded in place to one-stem sessions, with their notes kept.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # DSP tests (EBU Tech 3341 loudness reference, gating, band colours)
+npm test         # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration
 npm run build    # static export to ./out
+npm run test:e2e # builds, then runs the Playwright browser test against ./out
 ```
+
+The browser test needs Playwright's Chromium once: `npx playwright install chromium`.
 
 Builds use webpack (`--webpack`) because Turbopack currently copies the analysis Web Worker as a raw `.ts` file instead of compiling it.
 
@@ -36,25 +52,30 @@ Builds use webpack (`--webpack`) because Turbopack currently copies the analysis
 
 ```
 src/
-  lib/dsp.ts               Pure DSP: K-weighting, LUFS gating, 3-band split, colour mapping
-  lib/analysis.worker.ts   Runs dsp.analyze() off the main thread
-  lib/analyzeFile.ts       Decode (main thread) → worker → Analysis
-  lib/player.ts            Web Audio playback on one AudioContext clock
-  lib/db.ts                IndexedDB: projects (analysis + notes) and audio blobs
-  components/Waveform.tsx  Canvas waveform, LUFS scale, selection, note markers, playhead
-  components/Editor.tsx    Track header, transport, notes list, shortcuts
-  app/page.tsx             Start screen (drop zone + recent tracks)
-tests/dsp.test.ts
+  lib/dsp.ts               Pure DSP: K-weighting, LUFS gating, 3-band split, colour mapping, stem summing
+  lib/stems.ts             Pure stem helpers: names, kinds, lane order, mute/solo rules, mono detection
+  lib/audioHeader.ts       Pure WAV/AIFF header reader (for the memory estimate)
+  lib/analysis.worker.ts   Runs analysis and the mix sum off the main thread
+  lib/analyzeFile.ts       Worker pool, reused across stems
+  lib/importStems.ts       Import and open pipelines: decode one at a time, analyse in the pool, progress, cancel
+  lib/gatherFiles.ts       Files and folders from a drop or a picker
+  lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
+  lib/db.ts                IndexedDB v2: projects (stems, mix, notes) and per-stem audio, v1 migration
+  components/Timeline.tsx  Shared timeline: mix lane, stem lanes and headers, one playhead, selection, markers
+  components/Editor.tsx    Session header, transport, notes list and filter, shortcuts
+  app/page.tsx             Start screen (drop zone, import progress, recent sessions)
+tests/*.test.ts            Unit tests (node --test)
+tests/e2e/                 Playwright browser test and a tiny static server
 ```
 
-- **Analysis runs once per file** and is saved, so reopening a track is instant. Data is stored at 10 ms resolution (≈100 values/s).
+- **Analysis runs once per file** and is saved, so reopening a session only decodes the audio. Data is stored at 10 ms resolution (≈100 values/s).
 - **Loudness** uses the exact BS.1770 K-weighting coefficients (same derivation as libebur128) for any sample rate. Integrated loudness is checked against ffmpeg's `ebur128` filter.
 - **Colour** is relative per track: each band is normalised to its own 90th percentile, then the strongest band at each moment is fully saturated.
 
 ## Roadmap
 
 1. ~~Single track: upload, RGB waveform, LUFS lines, timestamped notes, saved locally~~
-2. Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem
+2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
 3. PDF export: waveform with notes on rays
 4. Library: keep the last N tracks (with pinning), `.stemnotes` export and import
 5. Bundled demo project, zoom, and "After hours" styling from jnsy.studio

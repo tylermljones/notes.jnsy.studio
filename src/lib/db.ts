@@ -1,5 +1,8 @@
-import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from "idb";
 import type { Analysis } from "./dsp";
+import type { StemKind } from "./stems";
+
+export type { StemKind };
 
 export type Note = {
   id: string;
@@ -10,66 +13,186 @@ export type Note = {
   text: string;
   resolved: boolean;
   createdAt: number;
+  /** The stem this note is about, or null for the whole mix. */
+  stemId: string | null;
+};
+
+export type Stem = {
+  id: string;
+  /** Cleaned from the file name, editable. */
+  name: string;
+  fileName: string;
+  /** Guessed from the name, editable. */
+  kind: StemKind;
+  /** Lane order. */
+  order: number;
+  /** 1 if the file was detected as mono, even if it was saved as stereo. */
+  channels: 1 | 2;
+  analysis: Analysis;
+  muted: boolean;
+  soloed: boolean;
+  /** 0 by default, −60..+6. */
+  volumeDb: number;
 };
 
 export type Project = {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  stems: Stem[];
+  /** Analysis of the summed stems, not a mastered bounce. */
+  mix: Analysis;
+  notes: Note[];
+};
+
+/** Phase 1 shape, only read during the v1 → v2 migration. */
+type ProjectV1 = {
   id: string;
   name: string;
   fileName: string;
   createdAt: number;
   updatedAt: number;
   analysis: Analysis;
-  notes: Note[];
+  notes: Omit<Note, "stemId">[];
 };
 
-export type ProjectSummary = Pick<Project, "id" | "name" | "fileName" | "updatedAt"> & { noteCount: number; duration: number };
+export type ProjectSummary = Pick<Project, "id" | "name" | "updatedAt"> & {
+  noteCount: number;
+  duration: number;
+  stemCount: number;
+  /** Total size of the stored audio files, in bytes. */
+  size: number;
+};
 
 interface StemNotesDB extends DBSchema {
   projects: { key: string; value: Project; indexes: { updatedAt: number } };
+  /** Keyed `${projectId}/${stemId}`. */
   audio: { key: string; value: Blob };
 }
 
-let dbPromise: Promise<IDBPDatabase<StemNotesDB>> | null = null;
-const db = () =>
-  (dbPromise ??= openDB<StemNotesDB>("stem-notes", 1, {
-    upgrade(d) {
-      const projects = d.createObjectStore("projects", { keyPath: "id" });
-      projects.createIndex("updatedAt", "updatedAt");
-      d.createObjectStore("audio");
-    },
-  }));
+export const DB_NAME = "stem-notes";
+export const DB_VERSION = 2;
 
-export async function saveProject(p: Project, audio?: Blob) {
+export const audioKey = (projectId: string, stemId: string) => `${projectId}/${stemId}`;
+// Every key that starts with `${projectId}/`. ￿ sorts after any character a UUID can contain.
+const projectAudioRange = (projectId: string) => IDBKeyRange.bound(`${projectId}/`, `${projectId}/￿`);
+
+type UpgradeTx = IDBPTransaction<StemNotesDB, StoreNames<StemNotesDB>[], "versionchange">;
+
+/** Turn every Phase 1 project into a one-stem project, moving its audio to the new key. */
+async function migrateV1(tx: UpgradeTx) {
+  const projects = tx.objectStore("projects");
+  const audio = tx.objectStore("audio");
+  let cursor = await projects.openCursor();
+  while (cursor) {
+    const old = cursor.value as unknown as ProjectV1 & Partial<Project>;
+    if (!old.stems) {
+      const stem: Stem = {
+        id: crypto.randomUUID(),
+        name: "mix",
+        fileName: old.fileName,
+        kind: "other",
+        order: 0,
+        channels: old.analysis.channels === 1 ? 1 : 2,
+        analysis: old.analysis,
+        muted: false,
+        soloed: false,
+        volumeDb: 0,
+      };
+      const next: Project = {
+        id: old.id,
+        name: old.name,
+        createdAt: old.createdAt,
+        updatedAt: old.updatedAt,
+        stems: [stem],
+        mix: old.analysis,
+        notes: old.notes.map((n) => ({ ...n, stemId: null })),
+      };
+      const blob = await audio.get(old.id);
+      if (blob) {
+        await audio.put(blob, audioKey(old.id, stem.id));
+        await audio.delete(old.id);
+      }
+      await cursor.update(next);
+    }
+    cursor = await cursor.continue();
+  }
+}
+
+export function openStemNotesDB() {
+  return openDB<StemNotesDB>(DB_NAME, DB_VERSION, {
+    async upgrade(d, oldVersion, _newVersion, tx) {
+      if (oldVersion < 1) {
+        const projects = d.createObjectStore("projects", { keyPath: "id" });
+        projects.createIndex("updatedAt", "updatedAt");
+        d.createObjectStore("audio");
+      }
+      if (oldVersion === 1) await migrateV1(tx);
+    },
+    // Another tab wants a newer version: let it go rather than block its upgrade.
+    blocking() {
+      void dbPromise?.then((d) => d.close());
+      dbPromise = null;
+    },
+  });
+}
+
+let dbPromise: Promise<IDBPDatabase<StemNotesDB>> | null = null;
+const db = () => (dbPromise ??= openStemNotesDB());
+
+/** Save a project, plus any stem audio given (keyed by stem id). */
+export async function saveProject(p: Project, audio?: Map<string, Blob>) {
   const d = await db();
   const tx = d.transaction(["projects", "audio"], "readwrite");
   await tx.objectStore("projects").put(p);
-  if (audio) await tx.objectStore("audio").put(audio, p.id);
+  if (audio) for (const [stemId, blob] of audio) await tx.objectStore("audio").put(blob, audioKey(p.id, stemId));
   await tx.done;
 }
 
-export async function loadProject(id: string) {
+export async function loadProject(id: string): Promise<{ project: Project; audio: Map<string, Blob> } | null> {
   const d = await db();
-  const [project, audio] = await Promise.all([d.get("projects", id), d.get("audio", id)]);
-  return project && audio ? { project, audio } : null;
+  const tx = d.transaction(["projects", "audio"]);
+  const project = await tx.objectStore("projects").get(id);
+  if (!project) return null;
+  const audio = new Map<string, Blob>();
+  let cursor = await tx.objectStore("audio").openCursor(projectAudioRange(id));
+  while (cursor) {
+    audio.set(cursor.key.slice(id.length + 1), cursor.value);
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+  return project.stems.every((s) => audio.has(s.id)) ? { project, audio } : null;
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {
   const d = await db();
-  const all = await d.getAllFromIndex("projects", "updatedAt");
+  const tx = d.transaction(["projects", "audio"]);
+  const all = await tx.objectStore("projects").index("updatedAt").getAll();
+  // Blob.size is known without reading the audio, so this stays cheap.
+  const sizes = new Map<string, number>();
+  let cursor = await tx.objectStore("audio").openCursor();
+  while (cursor) {
+    const pid = cursor.key.split("/")[0];
+    sizes.set(pid, (sizes.get(pid) ?? 0) + cursor.value.size);
+    cursor = await cursor.continue();
+  }
+  await tx.done;
   return all.reverse().map((p) => ({
     id: p.id,
     name: p.name,
-    fileName: p.fileName,
     updatedAt: p.updatedAt,
     noteCount: p.notes.length,
-    duration: p.analysis.duration,
+    duration: p.mix.duration,
+    stemCount: p.stems.length,
+    size: sizes.get(p.id) ?? 0,
   }));
 }
 
 export async function deleteProject(id: string) {
   const d = await db();
   const tx = d.transaction(["projects", "audio"], "readwrite");
-  await Promise.all([tx.objectStore("projects").delete(id), tx.objectStore("audio").delete(id), tx.done]);
+  await Promise.all([tx.objectStore("projects").delete(id), tx.objectStore("audio").delete(projectAudioRange(id)), tx.done]);
 }
 
 /** Ask the browser not to evict our storage under pressure. Best-effort. */
