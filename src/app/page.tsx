@@ -8,6 +8,8 @@ import { Engine, formatTime } from "@/lib/engine";
 import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
 import { importStems, openStems, type ImportProgress } from "@/lib/importStems";
 import { MAX_STEMS } from "@/lib/stems";
+import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
+import { mergeSummary } from "@/components/ShareMenu";
 
 type View =
   | { kind: "library" }
@@ -28,10 +30,58 @@ export default function Home() {
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLInputElement>(null);
+  // Notes from a share link or a .stemnotes file, waiting for their audio.
+  const [pending, setPendingState] = useState<{ file: NotesFile; from: string } | null>(null);
+  const pendingRef = useRef(pending);
+  const setPending = (p: typeof pending) => {
+    pendingRef.current = p;
+    setPendingState(p);
+    // A used or dismissed link shouldn't come back on reload.
+    if (!p && location.hash) history.replaceState(null, "", location.pathname + location.search);
+  };
+
+  /** Merge any waiting notes into a project about to open. Returns a banner message, or null. */
+  const takePending = (project: Project): string | null => {
+    const p = pendingRef.current;
+    if (!p) return null;
+    const result = mergeNotes(project, p.file);
+    project.notes = result.notes;
+    setPending(null);
+    return mergeSummary(result, p.from);
+  };
 
   const engine = () => (engineRef.current ??= new Engine());
 
   const refresh = useCallback(async () => setProjects(await listProjects()), []);
+
+  // Open a notes link, now and whenever the address changes to one.
+  useEffect(() => {
+    const read = async () => {
+      try {
+        const file = await decodeLinkHash(location.hash);
+        if (file) {
+          setError(null);
+          setPending({ file, from: "from the link" });
+        }
+      } catch (e) {
+        setError(e instanceof NotesFileError ? e.message : "Couldn't read that notes link.");
+      }
+    };
+    void read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+    // setPending only touches a ref and state setters, so this runs once.
+  }, []);
+
+  const readNotesFile = async (f: File) => {
+    try {
+      setError(null);
+      setPending({ file: parseNotesFile(await f.text()), from: `from ${f.name}` });
+    } catch (e) {
+      setError(e instanceof NotesFileError ? e.message : "Couldn't read that notes file.");
+    }
+  };
 
   useEffect(() => {
     void refresh();
@@ -75,6 +125,8 @@ export default function Home() {
         warnings.push(`These stems are shorter than the rest, so check they were bounced from the same start: ${result.shortStems.join(", ")}.`);
       const { project } = result;
       if (result.memoryWarning) warnings.push(result.memoryWarning);
+      const merged = takePending(project);
+      if (merged) warnings.unshift(merged);
       await saveProject(project, result.audio);
       void requestPersistence();
       engine().load(project.stems.map((s) => ({ ...s, buffer: result.buffers.get(s.id)! })));
@@ -104,7 +156,9 @@ export default function Home() {
         onProgress: (progress) => setView({ kind: "busy", label: `Opening ${found.project.name}`, progress }),
       });
       engine().load(found.project.stems.map((s) => ({ ...s, buffer: buffers.get(s.id)! })));
-      setView({ kind: "editor", project: found.project, warnings: [] });
+      const merged = takePending(found.project);
+      if (merged) await saveProject(found.project);
+      setView({ kind: "editor", project: found.project, warnings: merged ? [merged] : [] });
     } catch (e) {
       if (!(e instanceof CancelledError)) {
         console.error(e);
@@ -154,14 +208,23 @@ export default function Home() {
         e.preventDefault();
         setDragging(false);
         if (busy) return;
+        const notesFile = [...e.dataTransfer.files].find((f) => isNotesFileName(f.name));
         // Must start synchronously: the drop's items stop working once this handler returns.
-        void gatherDropped(e.dataTransfer).then(startImport);
+        const gathering = gatherDropped(e.dataTransfer);
+        void (async () => {
+          if (notesFile) await readNotesFile(notesFile);
+          const g = await gathering;
+          // A notes file on its own just waits for its audio.
+          if (g.files.length || !notesFile) void startImport(g);
+        })();
       }}
     >
       <header className="brand">
         <h1>Stem Notes</h1>
         <p className="muted">Timestamped notes on your mixes and stems. Everything stays in this browser.</p>
       </header>
+
+      {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
 
       {view.kind === "busy" ? (
         <ImportPanel label={view.label} progress={view.progress} onCancel={() => abortRef.current?.abort()} />
@@ -171,9 +234,14 @@ export default function Home() {
             <span className="drop-title">Drop a mix or a folder of stems here</span>
             <span className="muted">or click to choose files · WAV, AIFF, FLAC, MP3 · up to {MAX_STEMS} stems</span>
           </button>
-          <button type="button" className="link" onClick={() => folderRef.current?.click()}>
-            Choose a folder
-          </button>
+          <span className="drop-links">
+            <button type="button" className="link" onClick={() => folderRef.current?.click()}>
+              Choose a folder
+            </button>
+            <button type="button" className="link" onClick={() => notesRef.current?.click()}>
+              Open a .stemnotes file
+            </button>
+          </span>
         </div>
       )}
       <input
@@ -197,6 +265,18 @@ export default function Home() {
           const g = e.target.files ? gatherPicked(e.target.files) : null;
           e.target.value = "";
           if (g) void startImport(g);
+        }}
+      />
+      <input
+        ref={notesRef}
+        type="file"
+        accept=".stemnotes"
+        hidden
+        data-testid="start-notes-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void readNotesFile(f);
         }}
       />
       {error && <p className="error" role="alert">{error}</p>}
@@ -223,6 +303,56 @@ export default function Home() {
         </section>
       )}
     </main>
+  );
+}
+
+function PendingNotes({
+  pending: { file },
+  projects,
+  onOpen,
+  onDismiss,
+}: {
+  pending: { file: NotesFile; from: string };
+  projects: ProjectSummary[];
+  onOpen: (id: string) => void;
+  onDismiss: () => void;
+}) {
+  const matches = projects
+    .map((p) => ({ p, score: sessionMatchScore(p, file) }))
+    .filter((m) => m.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const n = file.notes.length;
+  const stems = file.session.stems.map((s) => s.name).join(", ");
+  return (
+    <section className="notes-pending" aria-label="Notes waiting for audio">
+      <p>
+        {n} {n === 1 ? "note" : "notes"} for <strong>{file.session.name}</strong>{" "}
+        <span className="muted">
+          · {formatTime(file.session.duration)} · {file.session.stems.length} {file.session.stems.length === 1 ? "stem" : "stems"}
+          {stems && `: ${stems}`}
+        </span>
+      </p>
+      {matches.length > 0 && (
+        <ul>
+          {matches.map(({ p }) => (
+            <li key={p.id}>
+              <button type="button" className="btn" onClick={() => onOpen(p.id)}>
+                Open in “{p.name}”
+              </button>{" "}
+              <span className="muted">
+                {formatTime(p.duration)} · {p.noteCount} {p.noteCount === 1 ? "note" : "notes"} already
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted">
+        {matches.length ? "Or drop" : "Drop"} the same mix or stems below and the notes will be added to them.{" "}
+        <button type="button" className="link" onClick={onDismiss}>
+          Dismiss
+        </button>
+      </p>
+    </section>
   );
 }
 

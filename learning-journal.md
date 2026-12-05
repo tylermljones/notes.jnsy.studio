@@ -21,3 +21,26 @@
 - *End-to-end (browser) test:* a script that opens the real app in a browser, drops in generated audio files and clicks around, checking everything works together.
 
 **Screenshot moment.** Take one (Win + Shift + S) of the editor with a few stems loaded. It should show the mix lane on top, the coloured stem lanes with their M / S buttons and kind chips, and a note pinned to one stem.
+
+## 2026-12-05 · Phase 3a: getting notes out
+
+**What we built.** Notes can now leave the browser. A "Share & export" panel in the editor makes a share link, a `.stemnotes` file, a plain-text list for email, and a MIDI file of markers for the DAW. Opening a link or file shows the notes waiting on the start screen, offers the matching saved session, or adds them when you drop in the same stems. A reply with notes ticked off updates them without doubling anything up.
+
+**How a link carries notes with no server.** Everything after the `#` in a web address stays in the browser; it's never sent to the website. So the notes are written out as text, squashed with the browser's built-in compression, and tucked after the `#`. It's like writing the message on the envelope instead of posting a letter: nothing has to be stored anywhere in between.
+
+**Why the markers ask for a tempo.** MIDI files measure time in beats, not seconds. If the file says 120 bpm and your project is at 92, a DAW that keeps its own tempo would put every marker in the wrong place. Asking for the project tempo makes the beats line up with the seconds the notes were made at.
+
+**What went wrong, and how we fixed it.**
+
+- *Typing "100" as the tempo reset every solo.* The editor's shortcuts listened for keys everywhere except text boxes, and `0` means "unmute and unsolo all". Number boxes now count as typing too.
+- *The browser test "lost" the reply file.* Test downloads are deleted when their browser window closes, and the test closed it first. The test now reads the file straight away.
+- *The test ticked the wrong box.* "Leave out notes marked done" also contains the word "done". The test now asks for the box named exactly "Done".
+- *Already broken before this work:* the Phase 1 upgrade browser test fails here on a 404 (a missing file request) even on the untouched code. Worth a look separately.
+
+**New concepts.**
+
+- *URL fragment:* the part of a link after `#`. Browsers keep it to themselves, which is why it can carry private notes.
+- *File format version:* a number inside the file saying which layout it uses, so future tools (like the DAW plugin) can tell what they're reading.
+- *Merge by id:* every note has a permanent random name, so the app can tell "a note I already have" from "a new note", whichever way it came in.
+
+**Screenshot moment.** Open a session with a few notes, click Share & export, then Copy link. Take one (Win + Shift + S) of the panel with the link showing.

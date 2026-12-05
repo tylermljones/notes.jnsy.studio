@@ -5,6 +5,8 @@ import type { Note, Project, Stem } from "@/lib/db";
 import { saveProject } from "@/lib/db";
 import { formatTime, type Engine } from "@/lib/engine";
 import { audibleStems } from "@/lib/stems";
+import { mergeNotes, type NotesFile } from "@/lib/exchange";
+import { ShareMenu } from "./ShareMenu";
 import { MIX, Timeline, type LaneId, type Selection } from "./Timeline";
 
 type Props = {
@@ -83,6 +85,11 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   const update = useCallback((fn: (p: Project) => Project) => setProject((p) => ({ ...fn(p), updatedAt: Date.now() })), []);
   const updateNote = (id: string, patch: Partial<Note>) =>
     update((p) => ({ ...p, notes: p.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }));
+  const importNotes = (file: NotesFile) => {
+    const result = mergeNotes(project, file);
+    if (result.added || result.updated) update((p) => ({ ...p, notes: result.notes }));
+    return result;
+  };
   const deleteNote = (id: string) => update((p) => ({ ...p, notes: p.notes.filter((n) => n.id !== id) }));
   const updateStems = useCallback(
     (fn: (s: Stem) => Stem) => update((p) => ({ ...p, stems: p.stems.map(fn) })),
@@ -129,7 +136,8 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      const typing = el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
+      const typing =
+        el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && ["text", "number", "search"].includes((el as HTMLInputElement).type));
       if (typing) {
         if (e.key === "Escape") el.blur();
         return;
@@ -212,6 +220,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           <div><dt>Length</dt><dd>{formatTime(duration)}</dd></div>
           <div><dt>Stems</dt><dd>{stems.length} {stems.length === 1 ? "stem" : "stems"}</dd></div>
         </dl>
+        <ShareMenu project={project} onMerge={importNotes} />
       </header>
 
       {warnings.map((w) => (

@@ -15,6 +15,7 @@ Lives at **notes.jnsy.studio**. Everything runs and is stored in the browser: no
 - Click to seek, drag to select a range, and notes at the playhead or on a range
 - Mark notes done, delete them, jump to them from the list or from the markers on the waveform
 - Saved in IndexedDB. Recent tracks are listed on the start screen.
+- **Share & export:** send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in from a file or link, without duplicates.
 
 Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `Home` back to start · `Esc` clear selection
 
@@ -28,12 +29,19 @@ Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→
 - **Colour.** Stem lanes use the same LUFS scale as the mix, and are coloured against the mix's band levels, so a bass stem reads red and hats read blue.
 - **Old projects.** Phase 1 projects are upgraded in place to one-stem sessions, with their notes kept.
 
+## How sharing works
+
+- **No server.** A share link carries the notes compressed inside the part after `#`, which browsers never send anywhere. No audio is ever in a link or file. Whoever opens it is shown the notes and drops in the same mix or stems; if a saved session matches (same session, or same length and name) they can open it in one click.
+- **The `.stemnotes` file** is JSON with a `format` and `version`, so other tools (the planned DAW plugin) can rely on it. Links over about 8,000 characters fall back to the file.
+- **Merging.** Notes keep their ids, so bringing the same notes in twice adds nothing, and a reply with notes ticked done updates them. Nothing is ever deleted by an import. Stems are matched by id, then name, then file name; notes for a stem that isn't there go on the mix.
+- **DAW markers.** A one-track MIDI file holding a tempo, 4/4, and a marker per note (`3 vox: harsh S's`). Markers are placed in beats, so the tempo must match the DAW project's; "song starts at bar" shifts them if the song doesn't start at bar 1.
+
 ## Run it
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration
+npm test         # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing and markers
 npm run build    # static export to ./out
 npm run test:e2e # builds, then runs the Playwright browser test against ./out
 ```
@@ -58,11 +66,13 @@ src/
   lib/analysis.worker.ts   Runs analysis and the mix sum off the main thread
   lib/analyzeFile.ts       Worker pool, reused across stems
   lib/importStems.ts       Import and open pipelines: decode one at a time, analyse in the pool, progress, cancel
+  lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
   lib/db.ts                IndexedDB v2: projects (stems, mix, notes) and per-stem audio, v1 migration
   components/Timeline.tsx  Shared timeline: mix lane, stem lanes and headers, one playhead, selection, markers
   components/Editor.tsx    Session header, transport, notes list and filter, shortcuts
+  components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen (drop zone, import progress, recent sessions)
 tests/*.test.ts            Unit tests (node --test)
 tests/e2e/                 Playwright browser test and a tiny static server
@@ -76,6 +86,7 @@ tests/e2e/                 Playwright browser test and a tiny static server
 
 1. ~~Single track: upload, RGB waveform, LUFS lines, timestamped notes, saved locally~~
 2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
-3. PDF export: waveform with notes on rays
-4. Library: keep the last N tracks (with pinning), `.stemnotes` export and import
-5. Bundled demo project, zoom, and "After hours" styling from jnsy.studio
+3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
+4. Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search
+5. Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead
+6. Later: PDF export, library limits and pinning, bundled demo project, "After hours" styling from jnsy.studio
