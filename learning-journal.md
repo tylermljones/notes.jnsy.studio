@@ -44,3 +44,7 @@
 - *Merge by id:* every note has a permanent random name, so the app can tell "a note I already have" from "a new note", whichever way it came in.
 
 **Screenshot moment.** Open a session with a few notes, click Share & export, then Copy link. Take one (Win + Shift + S) of the panel with the link showing.
+
+## 2026-12-06 · README for visitors
+
+Tyler asked for the README to be written for developers and hiring managers. The facts were already right, so it was mostly reshaped: it now leads with the problem (vague mix feedback) and the outcome, then the engineering behind it: trustworthy loudness, sample-locked playback, work kept off the main thread, colour that means something. The setup-only deploy steps came out. Sharing and export work sits on an unmerged branch, so it isn't described yet.

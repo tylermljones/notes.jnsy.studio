@@ -1,0 +1,12 @@
+# Opens one pull request a week with package updates, so security fixes for Next.js
+# and friends arrive as Vercel previews to check before merging.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      timezone: Pacific/Auckland
+    groups:
+      packages:
+        patterns: ["*"]
