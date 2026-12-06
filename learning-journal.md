@@ -44,3 +44,27 @@
 - *Merge by id:* every note has a permanent random name, so the app can tell "a note I already have" from "a new note", whichever way it came in.
 
 **Screenshot moment.** Open a session with a few notes, click Share & export, then Copy link. Take one (Win + Shift + S) of the panel with the link showing.
+
+## 2026-12-06 · Phase 3b: listening tools
+
+**What we built.** Drag a range and press L to loop it. Zoom in with = and -, or Ctrl + scroll at the mouse, and scroll along with Shift + scroll or the strip under the ruler. Add a reference track and press R to flip between it and your mix, with the reference turned down (or up) to the same loudness. And a search box for notes. We also fixed the old browser test that had been failing.
+
+**Looping without drift.** Each stem is its own player. If we restarted them ourselves at the end of the loop, any tiny delay would knock them out of line. Instead every player gets the same loop points and the same start moment, and the browser's audio system does the wrapping, sample by sample. Like a choir all told "back to bar 9" at once, rather than each singer being tapped on the shoulder.
+
+**Why match loudness.** Louder almost always sounds better to our ears, so comparing against a mastered commercial track is unfair unless they're equally loud. We already measure the mix's integrated loudness, so we measure the reference the same way and turn it by the difference. Both players run all the time, so switching is a 5 ms fade, not a restart.
+
+**Zoom is just drawing.** The loudness and colour data was saved at 100 values a second when the stems were imported. Zooming just draws a smaller slice of it across the same width, so it's instant. That's also why the closest zoom stops at 3 seconds: any closer and each value would be a wide block.
+
+**What went wrong, and how we fixed it.**
+
+- *The old failing test.* When the test opened the app's icon file directly, Chrome asked for a `favicon.ico` by itself, the site doesn't have one, and that counted as an error. It was the browser's own request, not the app's, so the tests now ignore just that one.
+- *A test clicked thin air.* The new reference row made the page a little taller, so after typing a note the page had scrolled and the mix lane was off-screen. The test now scrolls it back into view first, like a person would.
+- *The first ruler label was off when zoomed.* It was styled to sit flush left because it used to always be 0:00 at the edge. Now only a label actually at the edge does that.
+
+**New concepts.**
+
+- *Native looping:* asking the audio system itself to repeat a section, so the timing is exact.
+- *Gain staging for A/B:* two signals always playing, with only their volume switched, so the switch is instant and click-free.
+- *Viewport (view window):* the slice of the timeline on screen. Everything converts time to position through it.
+
+**Screenshot moment.** Zoom in, drag a range and press L, add a reference and press R. Take one (Win + Shift + S) showing the gold loop band and the "listening to the reference" label.

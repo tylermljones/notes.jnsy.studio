@@ -15,9 +15,10 @@ Lives at **notes.jnsy.studio**. Everything runs and is stored in the browser: no
 - Click to seek, drag to select a range, and notes at the playhead or on a range
 - Mark notes done, delete them, jump to them from the list or from the markers on the waveform
 - Saved in IndexedDB. Recent tracks are listed on the start screen.
+- **Listening tools:** loop a selected range, zoom and scroll the timeline, and A/B against a reference track played at the mix's loudness. Search the notes.
 - **Share & export:** send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in from a file or link, without duplicates.
 
-Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `Home` back to start · `Esc` clear selection
+Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `L` loop the selection · `=`/`-` zoom · `Ctrl`+scroll zoom at the pointer · `Shift`+scroll move along · `R` mix / reference · `Home` back to start · `Esc` clear selection
 
 ## How stems work
 
@@ -28,6 +29,12 @@ Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→
 - **Notes.** A note goes on the lane where you started dragging, or the lane you last clicked, or the whole mix if neither. Change it any time with the chip next to the note. "Solo on jump" solos a stem note's stem when you click its time.
 - **Colour.** Stem lanes use the same LUFS scale as the mix, and are coloured against the mix's band levels, so a bass stem reads red and hats read blue.
 - **Old projects.** Phase 1 projects are upgraded in place to one-stem sessions, with their notes kept.
+
+## How the listening tools work
+
+- **Loop.** Drag a range and press `L` (or loop a range note by clicking it, then `L`). Every stem uses the browser's own sample-accurate looping and starts on the same clock tick, so they wrap together. A stem shorter than the loop's end would wrap early; such stems already get a warning at import.
+- **Zoom.** The analysis is stored at 100 values a second, so zooming only redraws; nothing is re-measured. Closest zoom shows 3 seconds. While playing, the view turns the page when the playhead runs off the edge. A strip under the ruler shows where you are; click or drag it to move.
+- **Reference.** One reference track per session, saved with it but never added to the mix lane or the loudness numbers. It's played from the same position as the stems, on the same clock, so `R` switches instantly. It's turned up or down by the difference in integrated loudness (boosts are capped at +6 dB), so you compare tone and balance, not volume. The match is against the measured sum of all stems, so muting stems or moving faders shifts it a little.
 
 ## How sharing works
 
@@ -66,6 +73,7 @@ src/
   lib/analysis.worker.ts   Runs analysis and the mix sum off the main thread
   lib/analyzeFile.ts       Worker pool, reused across stems
   lib/importStems.ts       Import and open pipelines: decode one at a time, analyse in the pool, progress, cancel
+  lib/view.ts              Pure: zoom window, page-turning, ruler steps, loop timing
   lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
@@ -87,6 +95,6 @@ tests/e2e/                 Playwright browser test and a tiny static server
 1. ~~Single track: upload, RGB waveform, LUFS lines, timestamped notes, saved locally~~
 2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
 3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
-4. Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search
+4. ~~Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search~~
 5. Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead
 6. Later: PDF export, library limits and pinning, bundled demo project, "After hours" styling from jnsy.studio

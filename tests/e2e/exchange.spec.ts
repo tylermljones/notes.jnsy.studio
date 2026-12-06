@@ -29,6 +29,8 @@ test("send notes by link, reply with a file, export markers", async ({ page, bro
   await page.keyboard.press("c");
   await noteBoxes(page).first().fill("hats too bright here");
   await page.keyboard.press("Escape");
+  // Typing in a note can scroll the page, so bring the mix lane back into view first.
+  await page.locator('.wave-area[data-lane="mix"]').scrollIntoViewIfNeeded();
   const mix = (await page.locator('.wave-area[data-lane="mix"]').boundingBox())!;
   await page.mouse.click(mix.x + mix.width * 0.8, mix.y + mix.height / 2);
   await page.keyboard.press("c");

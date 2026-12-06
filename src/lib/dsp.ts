@@ -97,6 +97,15 @@ export type Analysis = {
   samplePeakDb: number;
 };
 
+/**
+ * How many dB to turn a reference track up (usually down) so it plays as loud as the mix.
+ * Boosts are capped, since turning a quiet reference up a lot would clip.
+ */
+export function matchGainDb(mixLufs: number, refLufs: number, maxBoost = 6) {
+  if (!isFinite(mixLufs) || !isFinite(refLufs)) return 0;
+  return Math.max(-40, Math.min(maxBoost, mixLufs - refLufs));
+}
+
 export const toLufs = (power: number) => (power > 0 ? -0.691 + 10 * Math.log10(power) : -Infinity);
 
 /**

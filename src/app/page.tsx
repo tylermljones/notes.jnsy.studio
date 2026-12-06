@@ -6,7 +6,8 @@ import { CancelledError } from "@/lib/analyzeFile";
 import { deleteProject, listProjects, loadProject, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
 import { Engine, formatTime } from "@/lib/engine";
 import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
-import { importStems, openStems, type ImportProgress } from "@/lib/importStems";
+import { importStems, openReference, openStems, type ImportProgress } from "@/lib/importStems";
+import { matchGainDb } from "@/lib/dsp";
 import { MAX_STEMS } from "@/lib/stems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
@@ -156,6 +157,10 @@ export default function Home() {
         onProgress: (progress) => setView({ kind: "busy", label: `Opening ${found.project.name}`, progress }),
       });
       engine().load(found.project.stems.map((s) => ({ ...s, buffer: buffers.get(s.id)! })));
+      // A missing or unreadable reference shouldn't stop the session opening.
+      const ref = found.project.reference;
+      const refBuffer = await openReference(found.project, found.audio, engine()).catch(() => null);
+      if (ref && refBuffer) engine().setReference(refBuffer, matchGainDb(found.project.mix.integrated, ref.integrated));
       const merged = takePending(found.project);
       if (merged) await saveProject(found.project);
       setView({ kind: "editor", project: found.project, warnings: merged ? [merged] : [] });

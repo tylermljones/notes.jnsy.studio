@@ -5,6 +5,7 @@ import { bandColour, bandReferences, type Analysis } from "@/lib/dsp";
 import type { Note, Stem } from "@/lib/db";
 import { formatTime } from "@/lib/engine";
 import { clampVolumeDb, KIND_COLOURS, STEM_KINDS } from "@/lib/stems";
+import { centreOn, follow, isZoomed, panBy, rulerStep, zoomAround, type Range, type View } from "@/lib/view";
 
 /** Loudness scale: waveform height is plotted in LUFS, so the reference lines read directly against it. */
 const SCALE_FLOOR = -42;
@@ -32,7 +33,7 @@ const yFor = (lufs: number, h: number, pad: number) => {
 /** One canvas, one Analysis: LUFS lines behind, RGB waveform on top. No interaction. */
 type BandRefs = ReturnType<typeof bandReferences>;
 
-function WaveLane({ analysis, colourRefs, faint, pad }: { analysis: Analysis; colourRefs: BandRefs; faint?: boolean; pad: number }) {
+function WaveLane({ analysis, colourRefs, faint, pad, view }: { analysis: Analysis; colourRefs: BandRefs; faint?: boolean; pad: number; view: View }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const ref = colourRefs;
@@ -78,9 +79,13 @@ function WaveLane({ analysis, colourRefs, faint, pad }: { analysis: Analysis; co
 
     const { loud, lo, mid: mids, hi } = analysis;
     const n = loud.length;
+    // Slice index for a time. Only the part of the track in view is drawn across the canvas.
+    const span = view.end - view.start;
+    const at = (x: number) => Math.floor((view.start + (x / W) * span) / analysis.sliceSeconds);
     for (let x = 0; x < W; x++) {
-      const s0 = Math.floor((x / W) * n);
-      const s1 = Math.max(s0 + 1, Math.floor(((x + 1) / W) * n));
+      const s0 = at(x);
+      if (s0 >= n) break;
+      const s1 = Math.max(s0 + 1, at(x + 1));
       let L = -Infinity, l = 0, m = 0, h = 0, c = 0;
       for (let s = s0; s < s1 && s < n; s++) if (loud[s] > L) L = loud[s];
       // Colour is averaged over a slightly wider window (~30 ms min) so it reads like rekordbox, not strobing.
@@ -95,7 +100,7 @@ function WaveLane({ analysis, colourRefs, faint, pad }: { analysis: Analysis; co
       g.fillStyle = `rgb(${r},${gg},${b})`;
       g.fillRect(x, mid - dy, 1, dy * 2);
     }
-  }, [analysis, ref, size, faint, pad]);
+  }, [analysis, ref, size, faint, pad, view]);
 
   return <canvas ref={canvasRef} className="wave-canvas" />;
 }
@@ -112,6 +117,12 @@ type Props = {
   focusedLane: LaneId | null;
   collapsed: boolean;
   audible: Set<string>;
+  /** The part of the track on screen. */
+  view: View;
+  onView: (v: View) => void;
+  loop: Range | null;
+  /** True while you're hearing the reference instead of the mix. */
+  onReference: boolean;
   onSeek: (t: number) => void;
   onSelect: (s: Selection | null) => void;
   onNoteClick: (id: string) => void;
@@ -127,7 +138,7 @@ type Props = {
  * Lanes only draw.
  */
 export function Timeline(props: Props) {
-  const { mix, stems, duration, notes, getTime, selection, activeNoteId, focusedLane, collapsed, audible } = props;
+  const { mix, stems, duration, notes, getTime, selection, activeNoteId, focusedLane, collapsed, audible, view, loop } = props;
   const bodyRef = useRef<HTMLDivElement>(null);
   const mixAreaRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
@@ -154,23 +165,74 @@ export function Timeline(props: Props) {
     return () => ro.disconnect();
   }, []);
 
+  // The latest view and callback, for listeners set up once.
+  const live = useRef({ view, onView: props.onView, duration });
+  live.current = { view, onView: props.onView, duration };
+  const span = Math.max(1e-6, view.end - view.start);
+
   // One frame loop for the one playhead, so the rest of the page doesn't re-render.
+  // While playing (time moving) and zoomed in, turn the page when the playhead runs off the view.
   useEffect(() => {
     let raf = 0;
+    let last = getTime();
     const tick = () => {
+      const t = getTime();
+      const { view: v, onView, duration: d } = live.current;
       const el = playheadRef.current;
-      if (el && box.width && duration) el.style.transform = `translateX(${(getTime() / duration) * box.width}px)`;
+      if (el && box.width && d) {
+        const x = ((t - v.start) / (v.end - v.start)) * box.width;
+        el.style.transform = `translateX(${x}px)`;
+        el.style.visibility = x < -1 || x > box.width + 1 ? "hidden" : "visible";
+      }
+      if (t !== last && !dragStart.current && isZoomed(v, d)) {
+        const next = follow(v, t, d);
+        if (next !== v) onView(next);
+      }
+      last = t;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [getTime, duration, box.width]);
+  }, [getTime, box.width]);
+
+  // Ctrl (or Cmd) + wheel zooms at the pointer; Shift + wheel or a sideways swipe scrolls.
+  // Attached directly, because React's wheel listener can't stop the browser zooming the page.
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const area = mixAreaRef.current;
+      const { view: v, onView, duration: d } = live.current;
+      if (!area || !d) return;
+      const r = area.getBoundingClientRect();
+      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const anchor = v.start + ((e.clientX - r.left) / r.width) * (v.end - v.start);
+        onView(zoomAround(v, Math.exp(e.deltaY * 0.004), anchor, d));
+      } else if ((e.shiftKey || sideways) && isZoomed(v, d)) {
+        e.preventDefault();
+        const delta = sideways ? e.deltaX : e.deltaY;
+        onView(panBy(v, (delta / r.width) * (v.end - v.start), d));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   const timeAt = (el: HTMLElement, clientX: number) => {
     const r = el.getBoundingClientRect();
-    return Math.max(0, Math.min(duration, ((clientX - r.left) / r.width) * duration));
+    return Math.max(0, Math.min(duration, view.start + ((clientX - r.left) / r.width) * span));
   };
-  const pct = (t: number) => `${(t / duration) * 100}%`;
+  const pct = (t: number) => `${((t - view.start) / span) * 100}%`;
+  const wpct = (dt: number) => `${(dt / span) * 100}%`;
+  /** A range clipped to the view, or null if none of it shows. */
+  const clip = (start: number, end: number) => {
+    const a = Math.max(start, view.start);
+    const b = Math.min(end, view.end);
+    return b > a ? { left: pct(a), width: wpct(b - a) } : null;
+  };
+  const inView = (n: Note) => (n.end === null ? n.start >= view.start && n.start <= view.end : n.end >= view.start && n.start <= view.end);
 
   // Pointer handling shared by every lane. All lanes span the same time range, so any lane's rect works.
   const laneHandlers = (lane: LaneId) => ({
@@ -203,20 +265,32 @@ export function Timeline(props: Props) {
   });
 
   const shownSel = drag ?? selection;
-  const numbered = notes.map((n, i) => ({ n, num: i + 1 }));
+  const numbered = notes.map((n, i) => ({ n, num: i + 1 })).filter(({ n }) => inView(n));
   const mixNotes = numbered.filter((x) => x.n.stemId === null);
   const stemNotes = numbered.filter((x) => x.n.stemId !== null && stemName.has(x.n.stemId));
   const noteClass = (n: Note) =>
     `wave-note${n.end !== null ? " range" : ""}${n.id === activeNoteId ? " active" : ""}${n.resolved ? " resolved" : ""}`;
-  const noteStyle = (n: Note) => ({ left: pct(n.start), width: n.end !== null ? pct(n.end - n.start) : undefined });
+  // A range that starts before the view is drawn from the view's left edge.
+  const noteStyle = (n: Note) => (n.end !== null ? clip(n.start, n.end) ?? undefined : { left: pct(n.start) });
+  const selStyle = shownSel ? clip(shownSel.start, shownSel.end) : null;
+  const loopStyle = loop ? clip(loop.start, loop.end) : null;
+  const step = rulerStep(span);
+  const ticks: number[] = [];
+  for (let t = Math.ceil(view.start / step) * step; t <= view.end + 1e-6; t += step) ticks.push(t);
+  const zoomed = isZoomed(view, duration);
   const noteTitle = (n: Note, lane: string) => `${formatTime(n.start)} · ${lane}${n.text ? ` · ${n.text}` : ""}`;
 
   return (
-    <div className="tl">
+    <div className={`tl${props.onReference ? " on-reference" : ""}`}>
       <div className="tl-bar">
         <span className="tl-caption" title="The mix lane is the sum of the stems, not the mastered bounce">
           mix (sum of stems)
         </span>
+        {zoomed && (
+          <button type="button" className="link tl-fit" onClick={() => props.onView({ start: 0, end: duration })}>
+            show whole track
+          </button>
+        )}
         {stems.length > 0 && (
           <button type="button" className="link tl-collapse" aria-pressed={collapsed} onClick={props.onToggleCollapsed}>
             {collapsed ? `show ${stems.length} ${stems.length === 1 ? "stem" : "stems"}` : "collapse stems"}
@@ -224,7 +298,7 @@ export function Timeline(props: Props) {
         )}
       </div>
 
-      <div className="tl-body" ref={bodyRef}>
+      <div className="tl-body" id="timeline" ref={bodyRef}>
         <div className={`tl-row tl-mix${focusedLane === MIX ? " focused" : ""}`} style={{ height: MIX_HEIGHT }}>
           <div className="wave-gutter" aria-hidden>
             {LUFS_LINES.map((l) => (
@@ -246,7 +320,7 @@ export function Timeline(props: Props) {
             tabIndex={-1}
             {...laneHandlers(MIX)}
           >
-            <WaveLane analysis={mix} colourRefs={mixRefs} pad={MIX_PAD} />
+            <WaveLane analysis={mix} colourRefs={mixRefs} pad={MIX_PAD} view={view} />
             {/* Short ticks for stem notes, so they stay visible when stems are collapsed. */}
             {stemNotes.map(({ n, num }) => (
               <button
@@ -277,7 +351,7 @@ export function Timeline(props: Props) {
                   onFocusLane={props.onFocusLane}
                 />
                 <div className={`wave-area${audible.has(s.id) ? "" : " inaudible"}`} data-lane={s.id} {...laneHandlers(s.id)}>
-                  <WaveLane analysis={s.analysis} colourRefs={mixRefs} faint pad={STEM_PAD} />
+                  <WaveLane analysis={s.analysis} colourRefs={mixRefs} faint pad={STEM_PAD} view={view} />
                   {stemNotes
                     .filter(({ n }) => n.stemId === s.id)
                     .map(({ n, num }) => (
@@ -301,7 +375,9 @@ export function Timeline(props: Props) {
         )}
 
         <div className="tl-overlay" style={{ left: box.left, top: box.top, width: box.width }}>
-          {shownSel && <div className="wave-selection" style={{ left: pct(shownSel.start), width: pct(shownSel.end - shownSel.start) }} />}
+          {loopStyle && <div className="wave-loop" data-testid="loop-band" style={loopStyle} />}
+          {selStyle && <div className="wave-selection" style={selStyle} />}
+          {props.onReference && <div className="wave-ref-label">listening to the reference · R for the mix</div>}
           {mixNotes.map(({ n, num }) => (
             <button
               key={n.id}
@@ -328,13 +404,14 @@ export function Timeline(props: Props) {
       <div className="tl-row tl-ruler-row">
         <span />
         <div className="wave-ruler" aria-hidden>
-          {Array.from({ length: Math.floor(duration / rulerStep(duration)) + 1 }, (_, i) => i * rulerStep(duration)).map((t) => (
-            <span key={t} style={{ left: pct(t) }}>
+          {ticks.map((t) => (
+            <span key={t} className={t - view.start < span * 0.01 ? "edge" : undefined} style={{ left: pct(t) }}>
               {formatTime(t)}
             </span>
           ))}
         </div>
       </div>
+      {zoomed && <Overview view={view} duration={duration} onView={props.onView} />}
     </div>
   );
 }
@@ -431,9 +508,34 @@ function StemHeader({
   );
 }
 
-function rulerStep(d: number) {
-  if (d <= 60) return 10;
-  if (d <= 240) return 30;
-  if (d <= 600) return 60;
-  return 120;
+/** A thin strip for the whole track, with the visible part marked. Click or drag to move around. */
+function Overview({ view, duration, onView }: { view: View; duration: number; onView: (v: View) => void }) {
+  const at = (el: HTMLElement, clientX: number) => {
+    const r = el.getBoundingClientRect();
+    return ((clientX - r.left) / r.width) * duration;
+  };
+  return (
+    <div className="tl-row tl-overview-row">
+      <span />
+      <div
+        className="tl-overview"
+        role="scrollbar"
+        aria-label="Visible part of the track"
+        aria-controls="timeline"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(view.start)}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          onView(centreOn(view, at(e.currentTarget, e.clientX), duration));
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) onView(centreOn(view, at(e.currentTarget, e.clientX), duration));
+        }}
+      >
+        <div className="tl-overview-window" style={{ left: `${(view.start / duration) * 100}%`, width: `${((view.end - view.start) / duration) * 100}%` }} />
+      </div>
+    </div>
+  );
 }
