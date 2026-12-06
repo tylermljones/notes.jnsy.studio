@@ -25,3 +25,7 @@
 ## 2026-12-06 · README for visitors
 
 Tyler asked for the README to be written for developers and hiring managers. The facts were already right, so it was mostly reshaped: it now leads with the problem (vague mix feedback) and the outcome, then the engineering behind it: trustworthy loudness, sample-locked playback, work kept off the main thread, colour that means something. The setup-only deploy steps came out. Sharing and export work sits on an unmerged branch, so it isn't described yet.
+
+## 2026-12-06 · A way back home
+
+A small "← jnsy.studio" link now sits above the Stem Notes title on the start screen, so visitors who arrive from the portfolio can get back. It was first made on the Phase 2 branch after that branch had already been merged, so it never reached the live site; it was copied onto a fresh branch from main instead.
