@@ -63,3 +63,30 @@ test("live server: rate limit per address, rooms expire", async () => {
   now += 2000;
   assert.deepEqual((await handleLive(store, req("GET"))).json, { version: 0 });
 });
+
+// Runs the same checks against a real Redis when REDIS_TEST_URL is set (the memory store stands in otherwise).
+test("live server: real Redis store", { skip: !process.env.REDIS_TEST_URL }, async () => {
+  const { redisUrlStore } = await import("../src/lib/liveServer.ts");
+  const store = redisUrlStore(process.env.REDIS_TEST_URL!);
+  const k = liveKeys(newLiveKey());
+  const r = (method: string, extra: Partial<LiveRequest> & { json?: unknown } = {}) =>
+    req(method, { room: k.room, authorization: `Bearer ${k.writeToken}`, ...extra });
+  assert.deepEqual(await handleLive(store, r("GET")), { status: 200, json: { version: 0 } });
+  assert.deepEqual(await handleLive(store, r("PUT", { json: { blob: "abc", baseVersion: 0 } })), { status: 200, json: { version: 1 } });
+  assert.deepEqual(await handleLive(store, r("GET")), { status: 200, json: { version: 1, blob: "abc" } });
+  assert.equal((await handleLive(store, r("GET", { have: "1" }))).status, 304);
+  assert.equal((await handleLive(store, r("PUT", { json: { blob: "def", baseVersion: 1 } }))).status, 200);
+  assert.equal((await handleLive(store, r("PUT", { json: { blob: "ghi", baseVersion: 1 } }))).status, 409);
+  // Rooms expire after 90 days without a change.
+  const { createClient } = await import("redis");
+  const c = createClient({ url: process.env.REDIS_TEST_URL });
+  await c.connect();
+  const ttl = await c.ttl(`live:${k.room}`);
+  assert.ok(ttl > ROOM_TTL_SECONDS - 10 && ttl <= ROOM_TTL_SECONDS, `ttl ${ttl}`);
+  await c.quit();
+  assert.equal((await handleLive(store, r("PUT", { authorization: `Bearer ${other.writeToken}`, json: { blob: "x", baseVersion: 2 } }))).status, 403);
+  assert.equal((await handleLive(store, r("DELETE", { authorization: `Bearer ${other.writeToken}` }))).status, 404);
+  assert.equal((await handleLive(store, r("DELETE"))).status, 204);
+  assert.equal((await handleLive(store, r("PUT", { json: { blob: "x", baseVersion: 2 } }))).status, 410);
+  await store.close!();
+});

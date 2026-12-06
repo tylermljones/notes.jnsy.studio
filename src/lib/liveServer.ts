@@ -21,6 +21,8 @@ export interface LiveStore {
   delete(room: string, tokenHash: string): Promise<boolean>;
   /** Count a request from this address; returns the count in the current minute. */
   hit(address: string): Promise<number>;
+  /** Close any connection (tests). */
+  close?(): Promise<void>;
 }
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -65,7 +67,7 @@ export function memoryStore(now = () => Date.now()): LiveStore {
   };
 }
 
-// ---- Upstash Redis over its REST API (what Vercel's Redis integration provides) ----
+// ---- Redis ----
 
 // Compare-and-set in one step, so two writers can't both win.
 const PUT_SCRIPT = `
@@ -81,8 +83,37 @@ const DELETE_SCRIPT = `
 if redis.call('HGET', KEYS[1], 'w') == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0`;
 
+type Call = (command: string[]) => Promise<unknown>;
+
+/** The same commands work over Upstash's REST API and a plain Redis connection. */
+function redisStore(call: Call): LiveStore {
+  const key = (room: string) => `live:${room}`;
+  return {
+    async get(room) {
+      const r = (await call(["HMGET", key(room), "v", "b", "w"])) as (string | null)[];
+      if (!r || r[0] === null) return null;
+      return { version: Number(r[0]), blob: r[1] ?? "", tokenHash: r[2] ?? "" };
+    },
+    async put(room, tokenHash, baseVersion, blob, ttl) {
+      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "1", key(room), tokenHash, String(baseVersion), blob, String(ttl)])) as unknown[]).map(Number);
+      if (status === 1) return { ok: true, version };
+      return status === -1 ? { ok: false, reason: "forbidden" } : { ok: false, reason: "stale", version };
+    },
+    async delete(room, tokenHash) {
+      return Number(await call(["EVAL", DELETE_SCRIPT, "1", key(room), tokenHash])) === 1;
+    },
+    async hit(address) {
+      const k = `rate:${address}:${Math.floor(Date.now() / 60_000)}`;
+      const count = Number(await call(["INCR", k]));
+      if (count === 1) await call(["EXPIRE", k, "120"]);
+      return count;
+    },
+  };
+}
+
+/** Upstash Redis over its REST API. */
 export function upstashStore(url: string, token: string): LiveStore {
-  const call = async (command: (string | number)[]) => {
+  return redisStore(async (command) => {
     const res = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -92,36 +123,38 @@ export function upstashStore(url: string, token: string): LiveStore {
     const body = (await res.json()) as { result?: unknown; error?: string };
     if (!res.ok || body.error) throw new Error(`store: ${body.error ?? res.status}`);
     return body.result;
-  };
-  const key = (room: string) => `live:${room}`;
-  return {
-    async get(room) {
-      const r = (await call(["HMGET", key(room), "v", "b", "w"])) as (string | null)[];
-      if (!r || r[0] === null) return null;
-      return { version: Number(r[0]), blob: r[1] ?? "", tokenHash: r[2] ?? "" };
-    },
-    async put(room, tokenHash, baseVersion, blob, ttl) {
-      const [status, version] = (await call(["EVAL", PUT_SCRIPT, 1, key(room), tokenHash, baseVersion, blob, ttl])) as number[];
-      if (status === 1) return { ok: true, version };
-      return status === -1 ? { ok: false, reason: "forbidden" } : { ok: false, reason: "stale", version };
-    },
-    async delete(room, tokenHash) {
-      return (await call(["EVAL", DELETE_SCRIPT, 1, key(room), tokenHash])) === 1;
-    },
-    async hit(address) {
-      const k = `rate:${address}:${Math.floor(Date.now() / 60_000)}`;
-      const count = Number(await call(["INCR", k]));
-      if (count === 1) await call(["EXPIRE", k, 120]);
-      return count;
-    },
-  };
+  });
 }
 
-/** The store for this deployment: Upstash if configured, else memory outside production. */
+/** Any Redis by URL (what Vercel's Redis Cloud integration provides). One connection, reused while the server is warm. */
+export function redisUrlStore(url: string): LiveStore {
+  let client: Promise<{ sendCommand: (args: string[]) => Promise<unknown> }> | null = null;
+  const connect = () =>
+    (client ??= import("redis").then(async ({ createClient }) => {
+      const c = createClient({ url });
+      // Without a listener a dropped connection would crash the server; it reconnects by itself.
+      c.on("error", () => undefined);
+      await c.connect();
+      return c;
+    }).catch((e) => {
+      client = null;
+      throw e;
+    }));
+  const store = redisStore(async (command) => (await connect()).sendCommand(command));
+  store.close = async () => {
+    const c = client && (await client);
+    client = null;
+    await (c as unknown as { quit?: () => Promise<unknown> })?.quit?.();
+  };
+  return store;
+}
+
+/** The store for this deployment: Upstash or Redis if configured, else memory outside production. */
 export function storeFromEnv(env: Record<string, string | undefined>): LiveStore | null {
   const url = env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
   if (env.LIVE_STORE !== "memory" && url && token) return upstashStore(url, token);
+  if (env.LIVE_STORE !== "memory" && env.REDIS_URL) return redisUrlStore(env.REDIS_URL);
   if (env.LIVE_STORE === "memory" || env.NODE_ENV !== "production") return memoryStore();
   return null;
 }

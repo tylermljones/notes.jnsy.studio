@@ -76,7 +76,7 @@ A note goes on the lane where you started dragging, or the lane you last clicked
 ## Stack
 
 - Next.js and React with TypeScript, hosted on Vercel. Pages are static; one small API route serves live links.
-- Live link storage: Upstash Redis (through Vercel), with an in-memory store for tests and local development.
+- Live link storage: Redis through Vercel (a `REDIS_URL` connection, or Upstash's REST API), with an in-memory store for tests and local development. Set `REDIS_TEST_URL` to run the store tests against a real Redis.
 - Web Audio for playback, Web Workers for analysis, IndexedDB (via `idb`) for storage.
 - Unit tests with Node's built-in test runner; a browser test with Playwright.
 - `next.config.ts` sends a strict content security policy and the usual hardening headers. Dependabot checks dependencies weekly.
@@ -109,7 +109,7 @@ src/
   lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
   lib/live.ts              Pure: live link keys, encryption, three-way merge
   lib/liveSync.ts          Keeps a session in step with its live link (fetch, merge, send, retry)
-  lib/liveServer.ts        Live link server logic and stores (memory, Upstash), kept apart from Next for testing
+  lib/liveServer.ts        Live link server logic and stores (memory, Redis), kept apart from Next for testing
   app/api/live/[room]/     The live link API route
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
