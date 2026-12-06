@@ -131,5 +131,7 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
 4. ~~Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search~~
 5. ~~Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead~~
-6. Live links: ~~web app~~, then the plugin
+6. ~~Live links, in the web app and the plugin~~
 7. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
+
+The plugin, [Stem Notes Inbox](https://github.com/tylermljones/stem-notes-inbox), is a Windows VST3: [download the latest](https://github.com/tylermljones/stem-notes-inbox/releases/latest/download/Stem-Notes-Inbox-Windows.zip).

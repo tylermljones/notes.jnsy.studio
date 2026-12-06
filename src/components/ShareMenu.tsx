@@ -16,6 +16,7 @@ import {
   type NotesFile,
 } from "@/lib/exchange";
 import { liveLinkHash } from "@/lib/live";
+import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT, PLUGIN_PAGE_URL } from "@/lib/plugin";
 
 type Props = {
   project: Project;
@@ -182,6 +183,12 @@ export function ShareMenu({ project, onMerge, onStartLive, onStopLive }: Props) 
               Stays in step: notes added, edited or ticked off on either side show up on the other within seconds,
               including in the Stem Notes Inbox plugin. Notes are encrypted before they leave this browser, so our
               server can&apos;t read them. Anyone with the link can change them.
+            </p>
+            <p className="muted">
+              <a className="link" href={PLUGIN_DOWNLOAD_URL}>
+                Get the DAW plugin
+              </a>{" "}
+              (Windows VST3, <a className="link" href={PLUGIN_PAGE_URL}>about it</a>). {PLUGIN_INSTALL_HINT}
             </p>
             {liveUrl ? (
               <>

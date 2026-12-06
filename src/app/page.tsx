@@ -13,6 +13,7 @@ import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotes
 import { mergeSummary } from "@/components/ShareMenu";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
+import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT } from "@/lib/plugin";
 
 type Pending = { file: NotesFile; from: string; live?: string };
 
@@ -270,6 +271,9 @@ export default function Home() {
             <button type="button" className="link" onClick={() => notesRef.current?.click()}>
               Open a .stemnotes file
             </button>
+            <a className="link" href={PLUGIN_DOWNLOAD_URL} title={`Stem Notes Inbox, a VST3 plugin for Windows that shows these notes in your DAW. ${PLUGIN_INSTALL_HINT}`}>
+              Get the DAW plugin
+            </a>
           </span>
         </div>
       )}
