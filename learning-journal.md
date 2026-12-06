@@ -45,6 +45,22 @@
 
 **Screenshot moment.** Open a session with a few notes, click Share & export, then Copy link. Take one (Win + Shift + S) of the panel with the link showing.
 
+## 2026-12-06 · README for visitors
+
+Tyler asked for the README to be written for developers and hiring managers. The facts were already right, so it was mostly reshaped: it now leads with the problem (vague mix feedback) and the outcome, then the engineering behind it: trustworthy loudness, sample-locked playback, work kept off the main thread, colour that means something. The setup-only deploy steps came out. Sharing and export work sits on an unmerged branch, so it isn't described yet.
+
+## 2026-12-06 · A way back home
+
+A small "← jnsy.studio" link now sits above the Stem Notes title on the start screen, so visitors who arrive from the portfolio can get back. It was first made on the Phase 2 branch after that branch had already been merged, so it never reached the live site; it was copied onto a fresh branch from main instead.
+
+## 2026-12-06 · Sharing, brought up to date
+
+The Phase 3a sharing work had sat on its own branch since it was built, with no pull request. It was brought up to date with main: the only clashes were the README (rewritten in the meantime) and this journal, both text. The sharing section was written back into the new README.
+
+All 39 unit tests and all 4 browser tests pass, including the Phase 1 upgrade test that the earlier entry said was failing. It passes on the original, untouched branch too, so the earlier failure most likely came from that session's machine (for example something else already using the test server's port) rather than the code. That's a guess: it couldn't be reproduced.
+
+Tried by hand as well: two stems loaded, a note added, a share link made (when the clipboard was blocked it showed the link to copy instead), and opening the link offered the matching saved session and recognised the note it already had.
+
 ## 2026-12-06 · Phase 3b: listening tools
 
 **What we built.** Drag a range and press L to loop it. Zoom in with = and -, or Ctrl + scroll at the mouse, and scroll along with Shift + scroll or the strip under the ruler. Add a reference track and press R to flip between it and your mix, with the reference turned down (or up) to the same loudness. And a search box for notes. We also fixed the old browser test that had been failing.
@@ -57,7 +73,7 @@
 
 **What went wrong, and how we fixed it.**
 
-- *The old failing test.* When the test opened the app's icon file directly, Chrome asked for a `favicon.ico` by itself, the site doesn't have one, and that counted as an error. It was the browser's own request, not the app's, so the tests now ignore just that one.
+- *The old failing test.* (The entry above guessed at the cause; this pinned it down.) When the test opened the app's icon file directly, Chrome asked for a `favicon.ico` by itself, the site doesn't have one, and that counted as an error. It was the browser's own request, not the app's, so the tests now ignore just that one.
 - *A test clicked thin air.* The new reference row made the page a little taller, so after typing a note the page had scrolled and the mix lane was off-screen. The test now scrolls it back into view first, like a person would.
 - *The first ruler label was off when zoomed.* It was styled to sit flush left because it used to always be 0:00 at the edge. Now only a label actually at the edge does that.
 
