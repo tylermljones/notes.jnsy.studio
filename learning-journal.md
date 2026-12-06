@@ -48,3 +48,11 @@
 ## 2026-12-06 · README for visitors
 
 Tyler asked for the README to be written for developers and hiring managers. The facts were already right, so it was mostly reshaped: it now leads with the problem (vague mix feedback) and the outcome, then the engineering behind it: trustworthy loudness, sample-locked playback, work kept off the main thread, colour that means something. The setup-only deploy steps came out. Sharing and export work sits on an unmerged branch, so it isn't described yet.
+
+## 2026-12-06 · Sharing, brought up to date
+
+The Phase 3a sharing work had sat on its own branch since it was built, with no pull request. It was brought up to date with main: the only clashes were the README (rewritten in the meantime) and this journal, both text. The sharing section was written back into the new README.
+
+All 39 unit tests and all 4 browser tests pass, including the Phase 1 upgrade test that the earlier entry said was failing. It passes on the original, untouched branch too, so the earlier failure most likely came from that session's machine (for example something else already using the test server's port) rather than the code. That's a guess: it couldn't be reproduced.
+
+Tried by hand as well: two stems loaded, a note added, a share link made (when the clipboard was blocked it showed the link to copy instead), and opening the link offered the matching saved session and recognised the note it already had.
