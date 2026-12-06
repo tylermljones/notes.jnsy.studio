@@ -1,6 +1,6 @@
 import { readAudioHeader } from "./audioHeader";
 import { AnalysisPool, CancelledError } from "./analyzeFile";
-import type { Project, Stem } from "./db";
+import { REFERENCE_KEY, type Project, type Reference, type Stem } from "./db";
 import type { Analysis } from "./dsp";
 import type { Engine } from "./engine";
 import {
@@ -55,10 +55,6 @@ function maybeMono(ctx: BaseAudioContext, buffer: AudioBuffer, force = false): A
 const throwIfAborted = (signal: AbortSignal) => {
   if (signal.aborted) throw new CancelledError();
 };
-
-// TODO(phase 2 stretch): let one imported file be flagged as a reference bounce. It would be left
-// out of the mix sum, get its own lane, and an A/B toggle would switch between the stems and the
-// reference at the same playhead position. Skipped for now to keep Phase 2 focused.
 
 /**
  * Decode, check and analyse a set of stem files. Saves nothing: the caller saves on success,
@@ -209,4 +205,26 @@ export async function openStems(
   }
   throwIfAborted(opts.signal);
   return buffers;
+}
+
+/** Decode a reference track and measure its loudness. Its audio is never mixed into the stems. */
+export async function analyseReference(file: File, engine: Engine): Promise<{ reference: Reference; buffer: AudioBuffer }> {
+  const buffer = await engine.decode(await file.arrayBuffer());
+  const pool = new AnalysisPool(1);
+  try {
+    // Copies, because the pool hands its input to a worker and the buffer must stay playable.
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c).slice());
+    const { result } = await pool.analyze(channels, buffer.sampleRate);
+    const name = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim() || "reference";
+    return { reference: { name, fileName: file.name, integrated: result.integrated, duration: buffer.duration }, buffer };
+  } finally {
+    pool.terminate();
+  }
+}
+
+/** Decode a saved session's reference, if it has one. */
+export async function openReference(project: Project, audio: Map<string, Blob>, engine: Engine): Promise<AudioBuffer | null> {
+  const blob = audio.get(REFERENCE_KEY);
+  if (!project.reference || !blob) return null;
+  return engine.decode(await blob.arrayBuffer());
 }

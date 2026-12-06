@@ -35,7 +35,10 @@ export const STEMS = [
 
 export function watchErrors(page: Page) {
   const errors: string[] = [];
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => {
+    // Chrome asks for /favicon.ico by itself on non-HTML pages (the v1 test seeds from /icon.svg). Not the app's.
+    if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) errors.push(m.text());
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   return errors;
 }

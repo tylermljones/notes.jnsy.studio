@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, bandColour, bandReferences, sumStems } from "../src/lib/dsp.ts";
+import { analyze, bandColour, bandReferences, matchGainDb, sumStems } from "../src/lib/dsp.ts";
 
 const sine = (freq: number, amp: number, seconds: number, fs: number) => {
   const x = new Float32Array(Math.round(seconds * fs));
@@ -72,4 +72,10 @@ test("mixInto grows the sum when a later stem is longer", () => {
   const [l, r] = sumStems([[short], [long, long]]);
   assert.deepEqual([...l], [2, 2, 1, 1]);
   assert.deepEqual([...r], [2, 2, 1, 1]);
+});
+
+test("matchGainDb: turns a louder reference down, caps boosts, ignores silence", () => {
+  assert.equal(matchGainDb(-14, -8), -6);
+  assert.equal(matchGainDb(-9, -20), 6);
+  assert.equal(matchGainDb(-Infinity, -8), 0);
 });

@@ -35,6 +35,17 @@ export type Stem = {
   volumeDb: number;
 };
 
+/** A commercial track to compare against. Its audio is stored under `${projectId}/ref`. */
+export type Reference = {
+  name: string;
+  fileName: string;
+  /** Integrated loudness, for matching it to the mix. */
+  integrated: number;
+  duration: number;
+};
+
+export const REFERENCE_KEY = "ref";
+
 export type Project = {
   id: string;
   name: string;
@@ -44,6 +55,8 @@ export type Project = {
   /** Analysis of the summed stems, not a mastered bounce. */
   mix: Analysis;
   notes: Note[];
+  /** Added in Phase 3. Optional, so older sessions need no upgrade. */
+  reference?: Reference;
 };
 
 /** Phase 1 shape, only read during the v1 → v2 migration. */
@@ -187,6 +200,12 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     stemCount: p.stems.length,
     size: sizes.get(p.id) ?? 0,
   }));
+}
+
+/** Remove one stored audio file, such as a session's reference. */
+export async function deleteAudio(projectId: string, key: string) {
+  const d = await db();
+  await d.delete("audio", audioKey(projectId, key));
 }
 
 export async function deleteProject(id: string) {

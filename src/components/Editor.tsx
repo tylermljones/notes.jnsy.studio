@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Note, Project, Stem } from "@/lib/db";
-import { saveProject } from "@/lib/db";
-import { formatTime, type Engine } from "@/lib/engine";
+import { deleteAudio, REFERENCE_KEY, saveProject } from "@/lib/db";
+import { matchGainDb } from "@/lib/dsp";
+import { formatTime, type Engine, type Listening } from "@/lib/engine";
+import { analyseReference } from "@/lib/importStems";
+import { fullView, zoomAround, type Range, type View } from "@/lib/view";
 import { audibleStems } from "@/lib/stems";
 import { mergeNotes, type NotesFile } from "@/lib/exchange";
 import { ShareMenu } from "./ShareMenu";
@@ -81,6 +84,13 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
 
   const getTime = useCallback(() => engine.time, [engine]);
   const duration = engine.duration || mix.duration;
+  const [view, setView] = useState<View>(() => fullView(duration));
+  const [loop, setLoopState] = useState<Range | null>(engine.loop);
+  const [listening, setListening] = useState<Listening>(engine.listening);
+  const [refStatus, setRefStatus] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const refInput = useRef<HTMLInputElement>(null);
+  const reference = project.reference;
 
   const update = useCallback((fn: (p: Project) => Project) => setProject((p) => ({ ...fn(p), updatedAt: Date.now() })), []);
   const updateNote = (id: string, patch: Partial<Note>) =>
@@ -129,6 +139,53 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     setSelection(null);
   }, [selection, focusedLane, engine, stemById, update]);
 
+  // L: loop the selection, else the active range note. Again to stop.
+  const toggleLoop = useCallback(() => {
+    if (engine.loop) {
+      engine.setLoop(null);
+      setLoopState(null);
+      return;
+    }
+    const active = notes.find((n) => n.id === activeNoteId && n.end !== null);
+    const range = selection ?? (active ? { start: active.start, end: active.end! } : null);
+    if (!range) return;
+    engine.setLoop(range);
+    setLoopState(engine.loop);
+  }, [engine, notes, activeNoteId, selection]);
+
+  const zoom = useCallback((factor: number) => setView((v) => zoomAround(v, factor, engine.time, duration)), [engine, duration]);
+
+  const listen = useCallback(
+    (which: Listening) => {
+      engine.listen(which);
+      setListening(engine.listening);
+    },
+    [engine],
+  );
+
+  const addReference = async (file: File) => {
+    setRefStatus(`Measuring ${file.name}…`);
+    try {
+      const { reference: ref, buffer } = await analyseReference(file, engine);
+      const next = { ...project, reference: ref, updatedAt: Date.now() };
+      await saveProject(next, new Map([[REFERENCE_KEY, file]]));
+      engine.setReference(buffer, matchGainDb(mix.integrated, ref.integrated));
+      setProject(next);
+      setListening(engine.listening);
+      setRefStatus(null);
+    } catch (e) {
+      console.warn(e);
+      setRefStatus("Couldn't read that file. Try WAV, AIFF, FLAC or MP3.");
+    }
+  };
+
+  const removeReference = async () => {
+    engine.setReference(null);
+    setListening(engine.listening);
+    update((p) => ({ ...p, reference: undefined }));
+    await deleteAudio(project.id, REFERENCE_KEY);
+  };
+
   // Lanes reachable with ↑/↓: the mix, then the stems unless they're collapsed.
   const laneOrder = useMemo(() => [MIX, ...(collapsed ? [] : stems.map((s) => s.id))], [collapsed, stems]);
 
@@ -170,6 +227,14 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         if (stemFocused) toggleSolo(stemFocused);
       } else if (e.key === "0") {
         resetAll();
+      } else if (e.key === "l" || e.key === "L") {
+        toggleLoop();
+      } else if (e.key === "=" || e.key === "+") {
+        zoom(0.5);
+      } else if (e.key === "-" || e.key === "_") {
+        zoom(2);
+      } else if ((e.key === "r" || e.key === "R") && engine.hasReference) {
+        listen(engine.listening === "mix" ? "ref" : "mix");
       } else if (e.key === "Home") {
         seek(0);
       } else if (e.key === "Escape") {
@@ -178,7 +243,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, addNote, seek, engine, focusedLane, laneOrder, stemById, toggleMute, toggleSolo, clearSolos, resetAll]);
+  }, [toggle, addNote, seek, engine, focusedLane, laneOrder, stemById, toggleMute, toggleSolo, clearSolos, resetAll, toggleLoop, zoom, listen]);
 
   const sorted = useMemo(() => [...notes].sort((a, b) => a.start - b.start), [notes]);
 
@@ -196,7 +261,8 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
 
   const shown = sorted
     .map((n, i) => ({ n, num: i + 1 }))
-    .filter(({ n }) => filter === "all" || (filter === MIX ? n.stemId === null : n.stemId === filter));
+    .filter(({ n }) => filter === "all" || (filter === MIX ? n.stemId === null : n.stemId === filter))
+    .filter(({ n }) => !query.trim() || n.text.toLowerCase().includes(query.trim().toLowerCase()));
   const open = notes.filter((n) => !n.resolved).length;
   const laneLabel = (stemId: string | null) => (stemId === null ? "mix" : stemById.get(stemId)?.name ?? "mix");
 
@@ -244,6 +310,10 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           focusedLane={focusedLane}
           collapsed={collapsed}
           audible={audible}
+          view={view}
+          onView={setView}
+          loop={loop}
+          onReference={listening === "ref"}
           onSeek={seek}
           onSelect={setSelection}
           onNoteClick={jumpToNote}
@@ -271,9 +341,60 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
             <i style={{ background: "rgb(50,200,80)" }} />mid
             <i style={{ background: "rgb(60,120,245)" }} />high
           </span>
+          <button
+            type="button"
+            className="btn"
+            aria-pressed={loop !== null}
+            disabled={!loop && !selection && !notes.some((n) => n.id === activeNoteId && n.end !== null)}
+            title={loop ? "Stop looping" : "Loop the selected range"}
+            onClick={toggleLoop}
+          >
+            {loop ? `Looping ${formatTime(loop.start, true)}–${formatTime(loop.end, true)}` : "Loop"} <kbd>L</kbd>
+          </button>
           <button type="button" className="btn" onClick={addNote}>
             Add note <kbd>C</kbd>
           </button>
+        </div>
+        <div className="ref-bar">
+          {reference ? (
+            <>
+              <span className="ab" role="group" aria-label="Listen to">
+                <button type="button" className="ab-opt" aria-pressed={listening === "mix"} onClick={() => listen("mix")}>
+                  mix
+                </button>
+                <button type="button" className="ab-opt" aria-pressed={listening === "ref"} onClick={() => listen("ref")}>
+                  reference
+                </button>
+              </span>
+              <kbd>R</kbd>
+              <span className="ref-name" title={reference.fileName}>
+                {reference.name}
+              </span>
+              <span className="ref-match" title="The reference is turned up or down so it plays as loud as the mix (integrated LUFS)">
+                {formatMatch(engine.refMatchDb)} to match
+              </span>
+              <button type="button" className="link" onClick={() => void removeReference()}>
+                Remove
+              </button>
+            </>
+          ) : (
+            <button type="button" className="link" onClick={() => refInput.current?.click()}>
+              + Add a reference track to compare against
+            </button>
+          )}
+          {refStatus && <span className="ref-status">{refStatus}</span>}
+          <input
+            ref={refInput}
+            type="file"
+            accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus"
+            hidden
+            data-testid="reference-input"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void addReference(f);
+            }}
+          />
         </div>
       </section>
 
@@ -281,6 +402,16 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         <div className="notes-head">
           <h2>Notes</h2>
           <span className="muted">{notes.length ? `${open} open · ${notes.length - open} resolved` : ""}</span>
+          {notes.length > 0 && (
+            <input
+              type="search"
+              className="note-search"
+              placeholder="search notes"
+              aria-label="Search notes"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
           <label className="note-check solo-jump" title="Clicking a stem note's time solos that stem. A mix note clears solos.">
             <input type="checkbox" checked={soloOnJump} onChange={(e) => setSoloOnJump(e.target.checked)} />
             Solo on jump
@@ -304,7 +435,9 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
             you last clicked.
           </p>
         ) : shown.length === 0 ? (
-          <p className="empty">No notes on {laneLabel(filter === MIX ? null : filter)} yet.</p>
+          <p className="empty">
+            {query.trim() ? `No notes match “${query.trim()}”.` : `No notes on ${laneLabel(filter === MIX ? null : filter)} yet.`}
+          </p>
         ) : (
           <ol className="note-list">
             {shown.map(({ n, num }) => (
@@ -361,12 +494,18 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         <span><kbd>S</kbd> solo</span>
         <span><kbd>Shift</kbd>+<kbd>S</kbd> clear solos</span>
         <span><kbd>0</kbd> unmute and unsolo all</span>
+        <span><kbd>L</kbd> loop selection</span>
+        <span><kbd>=</kbd><kbd>-</kbd> zoom</span>
+        <span><kbd>Ctrl</kbd>+scroll zoom · <kbd>Shift</kbd>+scroll move</span>
+        <span><kbd>R</kbd> mix / reference</span>
         <span><kbd>Home</kbd> start</span>
         <span><kbd>Esc</kbd> clear selection</span>
       </footer>
     </main>
   );
 }
+
+const formatMatch = (db: number) => `${db > 0 ? "+" : db < 0 ? "−" : "±"}${Math.abs(db).toFixed(1)} dB`;
 
 function Clock({ getTime, duration }: { getTime: () => number; duration: number }) {
   const ref = useRef<HTMLSpanElement>(null);

@@ -17,9 +17,10 @@ I spent years as a music producer and engineer, so this is a tool I wanted mysel
 - Click to seek, drag to select a range, and add a note at the playhead or on the range.
 - Mark notes done, delete them, and jump to them from the list or from markers on the waveform.
 - Sessions are saved in IndexedDB and listed on the start screen.
+- Listening tools: loop a selected range, zoom and scroll the timeline, and A/B against a reference track played at the mix's loudness. Search the notes.
 - Share and export: send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in without duplicates.
 
-Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `Home` back to start · `Esc` clear selection
+Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `L` loop the selection · `=`/`-` zoom · `Ctrl`+scroll zoom at the pointer · `Shift`+scroll move along · `R` mix / reference · `Home` back to start · `Esc` clear selection
 
 ## How it works
 
@@ -30,6 +31,12 @@ Loudness uses the exact BS.1770 K-weighting coefficients, derived the same way a
 ### Sample-locked playback
 
 Every stem is scheduled to start on the same tick of one `AudioContext` clock, so they stay locked through play, pause and seek. Mute and solo follow DAW rules (if anything is soloed only soloed stems play, and mute always wins), and every change fades over a few milliseconds so it doesn't click.
+
+### Listening tools
+
+Drag a range and press `L` to loop it. Every stem uses the browser's own sample-accurate looping from the same clock tick, so they wrap together. Zoom only redraws (the analysis is already stored at 100 values a second), down to 3 seconds across, and the view turns the page when the playhead runs off the edge while playing.
+
+One reference track per session is saved with it but kept out of the mix lane and the loudness numbers. It plays from the same position on the same clock, so `R` switches instantly, and it's turned up or down by the difference in integrated loudness (boosts capped at +6 dB), so the comparison is tone and balance, not volume.
 
 ### Heavy work off the main thread
 
@@ -86,6 +93,7 @@ src/
   lib/analysis.worker.ts   Runs analysis and the mix sum off the main thread
   lib/analyzeFile.ts       Worker pool, reused across stems
   lib/importStems.ts       Import pipeline: decode one at a time, analyse in the pool, progress, cancel
+  lib/view.ts              Pure: zoom window, page-turning, ruler steps, loop timing
   lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
@@ -105,6 +113,6 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 1. ~~Single track: upload, RGB waveform, LUFS lines, timestamped notes, saved locally~~
 2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
 3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
-4. Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search
+4. ~~Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search~~
 5. Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead
 6. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio

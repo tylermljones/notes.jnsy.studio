@@ -1,4 +1,5 @@
 import { audibleStems } from "./stems";
+import { loopStartOffset, playTime, type Range } from "./view";
 
 /** How far ahead playback is scheduled, so every source can be set up before the shared start time. */
 const START_DELAY = 0.05;
@@ -19,20 +20,36 @@ const dbToGain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 
 declare global {
   interface Window {
-    __stemNotesEngine?: { lastStartTimes: Map<string, number> };
+    __stemNotesEngine?: { lastStartTimes: Map<string, number>; engine?: Engine };
   }
 }
+
+export type Listening = "mix" | "ref";
 
 /**
  * Multi-stem playback on one AudioContext clock. Every stem starts on the same
  * scheduled `when`, so they stay sample-locked through play, pause and seek.
  *
- *   per stem: AudioBufferSourceNode → volume gain → audible gain (mute/solo) → master → destination
+ *   per stem:   AudioBufferSourceNode → volume gain → audible gain (mute/solo) → mix bus → master → destination
+ *   reference:  AudioBufferSourceNode → match gain (loudness) → ref bus → master
+ *
+ * The reference starts on the same `when` and position as the stems, so A/B switching is
+ * just a short crossfade between the two buses. Loops use the sources' own looping, so
+ * every source wraps on the same sample.
  */
 export class Engine {
   readonly ctx: AudioContext;
   private master: GainNode;
+  private mixBus: GainNode;
+  private refBus: GainNode;
+  private refMatch: GainNode;
+  private refBuffer: AudioBuffer | null = null;
+  private refSource: AudioBufferSourceNode | null = null;
   private lanes: Lane[] = [];
+  private loopRange: Range | null = null;
+  listening: Listening = "mix";
+  /** The reference's loudness-match gain, in dB. */
+  refMatchDb = 0;
   private startedAt = 0; // ctx time the current run starts at
   private offset = 0; // track time at that moment
   playing = false;
@@ -42,10 +59,16 @@ export class Engine {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
+    this.mixBus = this.ctx.createGain();
+    this.mixBus.connect(this.master);
+    this.refBus = this.ctx.createGain();
+    this.refBus.gain.value = 0;
+    this.refMatch = this.ctx.createGain();
+    this.refMatch.connect(this.refBus).connect(this.master);
     // Debug hook for the browser test. Always on in dev; in a production build only when
     // localStorage.stemNotesDebug is "1", because the smoke test runs against the real build.
     if (typeof window !== "undefined" && (process.env.NODE_ENV !== "production" || localStorage.getItem("stemNotesDebug") === "1")) {
-      window.__stemNotesEngine = { lastStartTimes: new Map() };
+      window.__stemNotesEngine = { lastStartTimes: new Map(), engine: this };
     }
   }
 
@@ -63,12 +86,52 @@ export class Engine {
       const volume = this.ctx.createGain();
       const audible = this.ctx.createGain();
       volume.gain.value = dbToGain(s.volumeDb ?? 0);
-      volume.connect(audible).connect(this.master);
+      volume.connect(audible).connect(this.mixBus);
       return { id: s.id, buffer: s.buffer, volume, audible, source: null, muted: !!s.muted, soloed: !!s.soloed };
     });
     this.applyAudible(true);
     this.offset = 0;
     this.playing = false;
+    this.loopRange = null;
+    this.setReference(null);
+  }
+
+  /** A reference track to A/B against, played `matchDb` louder (usually quieter) so loudness matches. */
+  setReference(buffer: AudioBuffer | null, matchDb = 0) {
+    const was = this.playing;
+    if (was) this.pause();
+    this.refBuffer = buffer;
+    this.refMatchDb = buffer ? matchDb : 0;
+    this.refMatch.gain.value = dbToGain(this.refMatchDb);
+    if (!buffer) this.listen("mix");
+    if (was) void this.play();
+  }
+
+  get hasReference() {
+    return this.refBuffer !== null;
+  }
+
+  /** Switch what you hear between the mix and the reference, with a short fade so it doesn't click. */
+  listen(which: Listening) {
+    this.listening = which === "ref" && this.refBuffer ? "ref" : "mix";
+    const now = this.ctx.currentTime;
+    this.mixBus.gain.setTargetAtTime(this.listening === "mix" ? 1 : 0, now, RAMP);
+    this.refBus.gain.setTargetAtTime(this.listening === "ref" ? 1 : 0, now, RAMP);
+  }
+
+  get loop() {
+    return this.loopRange;
+  }
+
+  /** Loop a range, or null to stop looping. Outside the range, the playhead jumps to its start. */
+  setLoop(range: Range | null) {
+    const t = this.time;
+    const was = this.playing;
+    this.pause();
+    this.loopRange = range && range.end - range.start > 0.05 ? { ...range } : null;
+    const r = this.loopRange;
+    this.offset = r && (t < r.start || t >= r.end) ? r.start : t;
+    if (was) void this.play();
   }
 
   /** The longest stem sets the session length. */
@@ -78,22 +141,32 @@ export class Engine {
 
   get time() {
     if (!this.playing) return this.offset;
-    return Math.max(0, Math.min(this.duration, this.offset + (this.ctx.currentTime - this.startedAt)));
+    return playTime(this.offset, this.ctx.currentTime - this.startedAt, this.duration, this.loopRange);
   }
 
   async play() {
     if (!this.lanes.length || this.playing) return;
-    if (this.offset >= this.duration - 0.01) this.offset = 0;
+    if (this.offset >= this.duration - 0.01 && !this.loopRange) this.offset = 0;
+    this.offset = loopStartOffset(this.offset, this.loopRange);
     await this.ctx.resume();
     if (this.playing) return; // a second play() raced past the await
     const longest = this.lanes.reduce((a, b) => (b.buffer.duration > a.buffer.duration ? b : a));
     // Build every source first, then start them all on one shared `when`.
-    for (const l of this.lanes) {
+    const loop = this.loopRange;
+    const make = (buffer: AudioBuffer, to: AudioNode) => {
       const src = this.ctx.createBufferSource();
-      src.buffer = l.buffer;
-      src.connect(l.volume);
-      l.source = src;
-    }
+      src.buffer = buffer;
+      if (loop) {
+        src.loop = true;
+        src.loopStart = loop.start;
+        src.loopEnd = loop.end;
+      }
+      src.connect(to);
+      return src;
+    };
+    for (const l of this.lanes) l.source = make(l.buffer, l.volume);
+    // The reference plays from the same position while it lasts; past its end it's silent.
+    this.refSource = this.refBuffer && this.offset < this.refBuffer.duration ? make(this.refBuffer, this.refMatch) : null;
     longest.source!.onended = () => {
       if (!this.playing) return;
       this.stopSources();
@@ -108,6 +181,10 @@ export class Engine {
       // A stem shorter than the offset has nothing left to play, but still gets the same clock.
       l.source!.start(when, Math.min(this.offset, l.buffer.duration));
       starts?.set(l.id, when);
+    }
+    if (this.refSource) {
+      this.refSource.start(when, this.offset);
+      starts?.set("ref", when);
     }
     this.startedAt = when;
     this.playing = true;
@@ -175,6 +252,11 @@ export class Engine {
   }
 
   private stopSources() {
+    if (this.refSource) {
+      try { this.refSource.stop(); } catch { /* not started */ }
+      this.refSource.disconnect();
+      this.refSource = null;
+    }
     for (const l of this.lanes) {
       const s = l.source;
       if (!s) continue;
