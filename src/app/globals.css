@@ -53,6 +53,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* Library */
 .library { max-width: 760px; margin: 0 auto; padding: 12vh 24px 80px; display: flex; flex-direction: column; gap: 32px; min-height: 100vh; }
 .brand p { margin: 6px 0 0; }
+.home-link { display: inline-block; margin-bottom: 14px; font-size: 12px; color: var(--text-2); text-decoration: none; transition: color .15s; }
+.home-link:hover { color: var(--accent); }
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 200px; width: 100%; border: 1px dashed var(--rule-strong); border-radius: 2px; background: transparent; cursor: pointer; transition: border-color .2s, background .2s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: var(--panel); }
 .drop-title { font-size: 15px; }

@@ -159,6 +159,9 @@ export default function Home() {
       }}
     >
       <header className="brand">
+        <a className="home-link" href="https://jnsy.studio">
+          ← jnsy.studio
+        </a>
         <h1>Stem Notes</h1>
         <p className="muted">Timestamped notes on your mixes and stems. Everything stays in this browser.</p>
       </header>
