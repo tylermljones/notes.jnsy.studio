@@ -10,6 +10,9 @@ import { fullView, zoomAround, type Range, type View } from "@/lib/view";
 import { audibleStems } from "@/lib/stems";
 import { mergeNotes, type NotesFile } from "@/lib/exchange";
 import { ShareMenu } from "./ShareMenu";
+import { useLiveSync } from "./useLiveSync";
+import { endLive, type LiveStatus } from "@/lib/liveSync";
+import { newLiveKey } from "@/lib/live";
 import { MIX, Timeline, type LaneId, type Selection } from "./Timeline";
 
 type Props = {
@@ -53,6 +56,17 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   const [warnings, setWarnings] = useState(initialWarnings);
   const [collapsed, setCollapsed] = useStoredFlag("stemNotes.collapsed", false);
   const [soloOnJump, setSoloOnJump] = useStoredFlag("stemNotes.soloOnJump", false);
+  const liveStatus = useLiveSync(project, setProject, (msg) => setWarnings((ws) => [msg, ...ws.filter((w) => w !== msg)]));
+  const startLive = () => {
+    const key = newLiveKey();
+    setProject((p) => ({ ...p, live: { key, version: 0, base: null } }));
+    return key;
+  };
+  const stopLive = async () => {
+    const key = project.live?.key;
+    setProject((p) => ({ ...p, live: undefined }));
+    if (key) await endLive(key);
+  };
   const { mix, notes } = project;
   const stems = useMemo(() => [...project.stems].sort((a, b) => a.order - b.order), [project.stems]);
   const audible = useMemo(() => audibleStems(stems), [stems]);
@@ -94,7 +108,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
 
   const update = useCallback((fn: (p: Project) => Project) => setProject((p) => ({ ...fn(p), updatedAt: Date.now() })), []);
   const updateNote = (id: string, patch: Partial<Note>) =>
-    update((p) => ({ ...p, notes: p.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }));
+    update((p) => ({ ...p, notes: p.notes.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)) }));
   const importNotes = (file: NotesFile) => {
     const result = mergeNotes(project, file);
     if (result.added || result.updated) update((p) => ({ ...p, notes: result.notes }));
@@ -131,6 +145,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
       text: "",
       resolved: false,
       createdAt: Date.now(),
+      updatedAt: Date.now(),
       stemId: lane && lane !== MIX && stemById.has(lane) ? lane : null,
     };
     update((p) => ({ ...p, notes: [...p.notes, note] }));
@@ -286,7 +301,8 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           <div><dt>Length</dt><dd>{formatTime(duration)}</dd></div>
           <div><dt>Stems</dt><dd>{stems.length} {stems.length === 1 ? "stem" : "stems"}</dd></div>
         </dl>
-        <ShareMenu project={project} onMerge={importNotes} />
+        {liveStatus && <LivePill status={liveStatus} />}
+        <ShareMenu project={project} onMerge={importNotes} onStartLive={startLive} onStopLive={stopLive} />
       </header>
 
       {warnings.map((w) => (
@@ -552,5 +568,16 @@ function AutoTextarea({
       aria-label="Note"
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+function LivePill({ status }: { status: LiveStatus }) {
+  const text =
+    status.kind === "synced" ? "Live · synced" : status.kind === "syncing" ? "Live · syncing" : status.kind === "offline" ? `Live · ${status.message}` : "Live link ended";
+  const title = status.kind === "synced" ? `Last synced ${new Date(status.at).toLocaleTimeString()}` : undefined;
+  return (
+    <span className={`live-pill ${status.kind}`} role="status" title={title} data-testid="live-status">
+      {text}
+    </span>
   );
 }

@@ -11,6 +11,10 @@ import { matchGainDb } from "@/lib/dsp";
 import { MAX_STEMS } from "@/lib/stems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
+import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
+import { fetchLive, LiveEndedError } from "@/lib/liveSync";
+
+type Pending = { file: NotesFile; from: string; live?: string };
 
 type View =
   | { kind: "library" }
@@ -33,7 +37,8 @@ export default function Home() {
   const folderRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLInputElement>(null);
   // Notes from a share link or a .stemnotes file, waiting for their audio.
-  const [pending, setPendingState] = useState<{ file: NotesFile; from: string } | null>(null);
+  // `live` is the key when they came from a live link: the session then joins it.
+  const [pending, setPendingState] = useState<Pending | null>(null);
   const pendingRef = useRef(pending);
   const setPending = (p: typeof pending) => {
     pendingRef.current = p;
@@ -46,9 +51,15 @@ export default function Home() {
   const takePending = (project: Project): string | null => {
     const p = pendingRef.current;
     if (!p) return null;
+    setPending(null);
+    if (p.live) {
+      project.notes = syncSession(project, null, p.file).notes;
+      project.live = { key: p.live, version: 0, base: null };
+      const n = p.file.notes.length;
+      return `Joined the live link (${n} ${n === 1 ? "note" : "notes"}). Changes now sync both ways.`;
+    }
     const result = mergeNotes(project, p.file);
     project.notes = result.notes;
-    setPending(null);
     return mergeSummary(result, p.from);
   };
 
@@ -60,13 +71,23 @@ export default function Home() {
   useEffect(() => {
     const read = async () => {
       try {
+        const live = liveKeyFrom(location.hash);
+        if (live) {
+          const got = await fetchLive(liveKeys(live));
+          if (got) {
+            setError(null);
+            setPending({ file: got.file, from: "from the live link", live });
+          }
+          return;
+        }
         const file = await decodeLinkHash(location.hash);
         if (file) {
           setError(null);
           setPending({ file, from: "from the link" });
         }
       } catch (e) {
-        setError(e instanceof NotesFileError ? e.message : "Couldn't read that notes link.");
+        if (e instanceof LiveEndedError || e instanceof LiveDecryptError || e instanceof NotesFileError) setError(e.message);
+        else setError("Couldn't read that notes link. Check your connection and reload.");
       }
     };
     void read();
@@ -229,7 +250,7 @@ export default function Home() {
           ← jnsy.studio
         </a>
         <h1>Stem Notes</h1>
-        <p className="muted">Timestamped notes on your mixes and stems. Everything stays in this browser.</p>
+        <p className="muted">Timestamped notes on your mixes and stems. Audio never leaves your browser. Live links share notes encrypted, so our server can&apos;t read them.</p>
       </header>
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
@@ -320,7 +341,7 @@ function PendingNotes({
   onOpen,
   onDismiss,
 }: {
-  pending: { file: NotesFile; from: string };
+  pending: Pending;
   projects: ProjectSummary[];
   onOpen: (id: string) => void;
   onDismiss: () => void;

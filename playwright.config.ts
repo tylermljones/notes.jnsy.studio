@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Runs against the static export in ./out, so run `npm run build` first (`npm run test:e2e` does both).
+// Runs against the built app (`next start`), so run `npm run build` first (`npm run test:e2e` does both).
+// Live links use an in-memory store here, and poll fast so the sync test is quick.
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 60_000,
@@ -10,7 +11,8 @@ export default defineConfig({
     launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
   },
   webServer: {
-    command: "node tests/e2e/serve.mjs",
+    command: "npx next start -p 4173",
+    env: { LIVE_STORE: "memory" },
     url: "http://localhost:4173",
     reuseExistingServer: false,
   },
