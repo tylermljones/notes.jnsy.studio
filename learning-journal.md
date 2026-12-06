@@ -21,3 +21,7 @@
 - *End-to-end (browser) test:* a script that opens the real app in a browser, drops in generated audio files and clicks around, checking everything works together.
 
 **Screenshot moment.** Take one (Win + Shift + S) of the editor with a few stems loaded. It should show the mix lane on top, the coloured stem lanes with their M / S buttons and kind chips, and a note pinned to one stem.
+
+## 2026-12-06 · README for visitors
+
+Tyler asked for the README to be written for developers and hiring managers. The facts were already right, so it was mostly reshaped: it now leads with the problem (vague mix feedback) and the outcome, then the engineering behind it: trustworthy loudness, sample-locked playback, work kept off the main thread, colour that means something. The setup-only deploy steps came out. Sharing and export work sits on an unmerged branch, so it isn't described yet.
