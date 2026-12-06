@@ -17,6 +17,7 @@ I spent years as a music producer and engineer, so this is a tool I wanted mysel
 - Click to seek, drag to select a range, and add a note at the playhead or on the range.
 - Mark notes done, delete them, and jump to them from the list or from markers on the waveform.
 - Sessions are saved in IndexedDB and listed on the start screen.
+- Share and export: send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in without duplicates.
 
 Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `Home` back to start · `Esc` clear selection
 
@@ -42,6 +43,14 @@ Colour is relative per track: each band is normalised to its own 90th percentile
 
 Only audio files are picked up (`wav aif aiff flac mp3 m4a ogg opus`) and macOS `._` files are skipped. Names are tidied (`03_Vox Lead_bounce.wav` becomes `vox lead`) and a kind is guessed from the name (drums, bass, keys, synth, guitar, vox, fx, other); both can be changed. Lanes follow track numbers if every file has one, otherwise they're grouped by kind. A stem more than 50 ms shorter than the rest gets a warning, since it was probably bounced from a different start point.
 
+### Sharing with no server
+
+A share link carries the notes compressed (with the browser's `CompressionStream`) inside the part after `#`, which browsers never send to a server. No audio is ever in a link or file. Whoever opens it sees the notes waiting on the start screen and drops in the same mix or stems; if a saved session matches, they can open it in one click. Links over about 8,000 characters get unreliable in mail and chat apps, so those fall back to a file.
+
+The `.stemnotes` file is JSON with a `format` and `version`, so other tools can rely on it. Notes keep their ids, so bringing the same notes in twice adds nothing, and a reply with notes ticked done updates them. An import never deletes anything. Stems are matched by id, then name, then file name; notes for a missing stem go on the mix.
+
+The DAW markers are a one-track MIDI file with a tempo, 4/4, and a marker per note (`3 vox: harsh S's`). MIDI measures time in beats, so it asks for the project's tempo and start bar to put each marker at the right second.
+
 ### Notes on the right lane
 
 A note goes on the lane where you started dragging, or the lane you last clicked, or the whole mix. Change it any time with the chip next to the note. "Solo on jump" solos a stem note's stem when you click its time. Sessions from the single-track version are upgraded in place to one-stem sessions, with their notes kept.
@@ -58,7 +67,7 @@ A note goes on the lane where you started dragging, or the lane you last clicked
 ```
 npm install
 npm run dev       # http://localhost:3000
-npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration
+npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing and markers
 npm run build     # static export to ./out
 npm run test:e2e  # builds, then runs the Playwright browser test against ./out
 ```
@@ -77,11 +86,13 @@ src/
   lib/analysis.worker.ts   Runs analysis and the mix sum off the main thread
   lib/analyzeFile.ts       Worker pool, reused across stems
   lib/importStems.ts       Import pipeline: decode one at a time, analyse in the pool, progress, cancel
+  lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
   lib/db.ts                IndexedDB v2: projects (stems, mix, notes) and per-stem audio, v1 migration
   components/Timeline.tsx  Shared timeline: mix lane, stem lanes and headers, one playhead, selection, markers
   components/Editor.tsx    Session header, transport, notes list and filter, shortcuts
+  components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen (drop zone, import progress, recent sessions)
 tests/*.test.ts            Unit tests
 tests/e2e/                 Playwright browser test and a tiny static server
@@ -93,6 +104,7 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 
 1. ~~Single track: upload, RGB waveform, LUFS lines, timestamped notes, saved locally~~
 2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
-3. PDF export: the waveform with notes on it
-4. Library: keep the last N sessions (with pinning), `.stemnotes` export and import
-5. A bundled demo session, zoom, and styling to match jnsy.studio
+3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
+4. Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search
+5. Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead
+6. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
