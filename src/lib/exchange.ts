@@ -76,6 +76,7 @@ export function parseNotesFile(input: unknown): NotesFile {
         resolved: n.resolved === true,
         createdAt: num(n.createdAt, 0),
         stemId: typeof n.stemId === "string" ? n.stemId : null,
+        ...(typeof n.updatedAt === "number" && isFinite(n.updatedAt) ? { updatedAt: n.updatedAt } : {}),
       };
     });
   return {

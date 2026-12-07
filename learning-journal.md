@@ -84,3 +84,24 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Viewport (view window):* the slice of the timeline on screen. Everything converts time to position through it.
 
 **Screenshot moment.** Zoom in, drag a range and press L, add a reference and press R. Take one (Win + Shift + S) showing the gold loop band and the "listening to the reference" label.
+
+## 2026-12-06 · Live links (web side)
+
+**What we built.** A third way to share notes: a live link. Start one from Share & export, send it, and both people's sessions stay in step. Add, edit, tick off or delete a note on one side and it shows on the other within seconds. A small pill in the header says "Live · synced". Stop sharing ends it for everyone, and everyone keeps their notes. This is the first time Stem Notes has a server at all, so the main design job was keeping the promise that we can't read anyone's notes.
+
+**How the server stays blind.** The link carries a secret key after the `#`, the part browsers never send to a website. From that one key, each browser works out three things: a room number (where the server files the notes), a password for changing them, and the lock itself. Notes are locked in the browser before they're sent, so the server only ever holds a scrambled blob plus a version number. It's like a storage unit company: they know which unit is yours and that you have the right key card, but they've never seen inside the box.
+
+**How two people's edits don't clash.** Every save says "I built this on version 7". If someone else already saved version 8, the server says no, and the browser fetches the newer copy, merges, and tries again. Merging compares three copies: mine, theirs, and the last one we both agreed on. That middle copy is what lets it tell "you deleted this" from "I added this", which a simple two-way merge can't.
+
+**What went wrong, and how we fixed it.**
+
+- *Each person's stems have different ids.* Every import gives stems random ids, so "the vox stem" isn't the same id on two computers. Notes are now translated by stem name on the way in and out, and a note on a stem you don't have shows on your mix but keeps its real stem for everyone else.
+- *A harmless error in the browser console.* Checking a brand new live link (or a stopped one) returned "not found", which browsers log as an error. The server now answers "empty" instead, which is the honest answer anyway.
+
+**New concepts.**
+
+- *End-to-end encryption:* data is locked on your device and only unlocked on the other person's, so the middleman (our server) can't read it.
+- *Optimistic concurrency:* let everyone save freely, but refuse a save that was based on an out-of-date copy. Cheaper than making people take turns.
+- *Test vectors:* fixed inputs with known correct outputs. The plugin will use the same ones to prove its C++ locking matches the website's exactly.
+
+**Your step.** Live links need a small database on Vercel before they work on the real site (instructions in the chat). Until then everything else works as before, and starting a live link just shows "Live links aren't set up on this server yet".

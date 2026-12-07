@@ -1,0 +1,219 @@
+// The live link server: stores one encrypted blob per room. It can't read notes; it only checks
+// that writers hold the room's write token and that they built on the latest version.
+// The logic is here, free of Next and Redis, so tests can run it against the memory store.
+
+import { sha256 } from "@noble/hashes/sha2.js";
+
+export const MAX_BLOB_CHARS = 256 * 1024;
+/** Rooms nobody has written to for this long are dropped. */
+export const ROOM_TTL_SECONDS = 90 * 24 * 60 * 60;
+/** Requests per minute per address. Polling every 5 s uses 12. */
+export const RATE_LIMIT_PER_MINUTE = 120;
+
+export type Room = { version: number; blob: string; tokenHash: string };
+
+export type PutResult = { ok: true; version: number } | { ok: false; reason: "stale" | "forbidden"; version?: number };
+
+export interface LiveStore {
+  get(room: string): Promise<Room | null>;
+  /** Write if the room is at `baseVersion` (0 = doesn't exist yet) and the token hash matches. */
+  put(room: string, tokenHash: string, baseVersion: number, blob: string, ttlSeconds: number): Promise<PutResult>;
+  delete(room: string, tokenHash: string): Promise<boolean>;
+  /** Count a request from this address; returns the count in the current minute. */
+  hit(address: string): Promise<number>;
+  /** Close any connection (tests). */
+  close?(): Promise<void>;
+}
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export const hashToken = (token: string) => hex(sha256(new TextEncoder().encode(token)));
+
+// ---- Memory store, for tests and local development ----
+
+export function memoryStore(now = () => Date.now()): LiveStore {
+  const rooms = new Map<string, Room & { expires: number }>();
+  const hits = new Map<string, { minute: number; count: number }>();
+  const live = (room: string) => {
+    const r = rooms.get(room);
+    if (r && r.expires <= now()) rooms.delete(room);
+    return rooms.get(room) ?? null;
+  };
+  return {
+    async get(room) {
+      const r = live(room);
+      return r && { version: r.version, blob: r.blob, tokenHash: r.tokenHash };
+    },
+    async put(room, tokenHash, baseVersion, blob, ttl) {
+      const r = live(room);
+      if (r && r.tokenHash !== tokenHash) return { ok: false, reason: "forbidden" };
+      const version = r?.version ?? 0;
+      if (version !== baseVersion) return { ok: false, reason: "stale", version };
+      rooms.set(room, { version: version + 1, blob, tokenHash, expires: now() + ttl * 1000 });
+      return { ok: true, version: version + 1 };
+    },
+    async delete(room, tokenHash) {
+      const r = live(room);
+      if (!r || r.tokenHash !== tokenHash) return false;
+      rooms.delete(room);
+      return true;
+    },
+    async hit(address) {
+      const minute = Math.floor(now() / 60_000);
+      const h = hits.get(address);
+      const count = h && h.minute === minute ? h.count + 1 : 1;
+      hits.set(address, { minute, count });
+      return count;
+    },
+  };
+}
+
+// ---- Redis ----
+
+// Compare-and-set in one step, so two writers can't both win.
+const PUT_SCRIPT = `
+local w = redis.call('HGET', KEYS[1], 'w')
+if w and w ~= ARGV[1] then return {-1, 0} end
+local v = tonumber(redis.call('HGET', KEYS[1], 'v') or '0')
+if v ~= tonumber(ARGV[2]) then return {0, v} end
+redis.call('HSET', KEYS[1], 'v', v + 1, 'w', ARGV[1], 'b', ARGV[3])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+return {1, v + 1}`;
+
+const DELETE_SCRIPT = `
+if redis.call('HGET', KEYS[1], 'w') == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0`;
+
+type Call = (command: string[]) => Promise<unknown>;
+
+/** The same commands work over Upstash's REST API and a plain Redis connection. */
+function redisStore(call: Call): LiveStore {
+  const key = (room: string) => `live:${room}`;
+  return {
+    async get(room) {
+      const r = (await call(["HMGET", key(room), "v", "b", "w"])) as (string | null)[];
+      if (!r || r[0] === null) return null;
+      return { version: Number(r[0]), blob: r[1] ?? "", tokenHash: r[2] ?? "" };
+    },
+    async put(room, tokenHash, baseVersion, blob, ttl) {
+      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "1", key(room), tokenHash, String(baseVersion), blob, String(ttl)])) as unknown[]).map(Number);
+      if (status === 1) return { ok: true, version };
+      return status === -1 ? { ok: false, reason: "forbidden" } : { ok: false, reason: "stale", version };
+    },
+    async delete(room, tokenHash) {
+      return Number(await call(["EVAL", DELETE_SCRIPT, "1", key(room), tokenHash])) === 1;
+    },
+    async hit(address) {
+      const k = `rate:${address}:${Math.floor(Date.now() / 60_000)}`;
+      const count = Number(await call(["INCR", k]));
+      if (count === 1) await call(["EXPIRE", k, "120"]);
+      return count;
+    },
+  };
+}
+
+/** Upstash Redis over its REST API. */
+export function upstashStore(url: string, token: string): LiveStore {
+  return redisStore(async (command) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(command),
+      cache: "no-store",
+    });
+    const body = (await res.json()) as { result?: unknown; error?: string };
+    if (!res.ok || body.error) throw new Error(`store: ${body.error ?? res.status}`);
+    return body.result;
+  });
+}
+
+/** Any Redis by URL (what Vercel's Redis Cloud integration provides). One connection, reused while the server is warm. */
+export function redisUrlStore(url: string): LiveStore {
+  let client: Promise<{ sendCommand: (args: string[]) => Promise<unknown> }> | null = null;
+  const connect = () =>
+    (client ??= import("redis").then(async ({ createClient }) => {
+      const c = createClient({ url });
+      // Without a listener a dropped connection would crash the server; it reconnects by itself.
+      c.on("error", () => undefined);
+      await c.connect();
+      return c;
+    }).catch((e) => {
+      client = null;
+      throw e;
+    }));
+  const store = redisStore(async (command) => (await connect()).sendCommand(command));
+  store.close = async () => {
+    const c = client && (await client);
+    client = null;
+    await (c as unknown as { quit?: () => Promise<unknown> })?.quit?.();
+  };
+  return store;
+}
+
+/** The store for this deployment: Upstash or Redis if configured, else memory outside production. */
+export function storeFromEnv(env: Record<string, string | undefined>): LiveStore | null {
+  const url = env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
+  const token = env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
+  if (env.LIVE_STORE !== "memory" && url && token) return upstashStore(url, token);
+  if (env.LIVE_STORE !== "memory" && env.REDIS_URL) return redisUrlStore(env.REDIS_URL);
+  if (env.LIVE_STORE === "memory" || env.NODE_ENV !== "production") return memoryStore();
+  return null;
+}
+
+// ---- Requests ----
+
+export type LiveRequest = {
+  method: string;
+  room: string;
+  /** The `v` query value: the version the client already has. */
+  have: string | null;
+  authorization: string | null;
+  body: () => Promise<unknown>;
+  address: string;
+};
+
+export type LiveResponse = { status: number; json?: unknown };
+
+const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
+
+export async function handleLive(store: LiveStore | null, req: LiveRequest): Promise<LiveResponse> {
+  if (!store) return { status: 503, json: { error: "Live links aren't set up on this server yet." } };
+  if (!ROOM_RE.test(req.room)) return { status: 404, json: { error: "No such room." } };
+  if ((await store.hit(req.address)) > RATE_LIMIT_PER_MINUTE) return { status: 429, json: { error: "Too many requests. Wait a minute." } };
+
+  if (req.method === "GET") {
+    const room = await store.get(req.room);
+    // Not an error status: a new link checks before its first save, and a stopped one is a normal state.
+    if (!room) return { status: 200, json: { version: 0 } };
+    if (req.have !== null && Number(req.have) === room.version) return { status: 304 };
+    return { status: 200, json: { version: room.version, blob: room.blob } };
+  }
+
+  const token = req.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+  if (!token) return { status: 401, json: { error: "Missing write token." } };
+  const tokenHash = hashToken(token);
+
+  if (req.method === "PUT") {
+    let body: unknown;
+    try {
+      body = await req.body();
+    } catch {
+      return { status: 400, json: { error: "Bad request." } };
+    }
+    const { blob, baseVersion } = (body ?? {}) as { blob?: unknown; baseVersion?: unknown };
+    if (typeof blob !== "string" || !/^[A-Za-z0-9_-]+$/.test(blob) || typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0)
+      return { status: 400, json: { error: "Bad request." } };
+    if (blob.length > MAX_BLOB_CHARS) return { status: 413, json: { error: "Too many notes for one live link." } };
+    const r = await store.put(req.room, tokenHash, baseVersion, blob, ROOM_TTL_SECONDS);
+    if (r.ok) return { status: 200, json: { version: r.version } };
+    if (r.reason === "forbidden") return { status: 403, json: { error: "That link can't change these notes." } };
+    // Someone else wrote first, or the room ended (version 0) while this client was away.
+    if (r.version === 0 && baseVersion > 0) return { status: 410, json: { error: "This live link has ended." } };
+    return { status: 409, json: { error: "Notes changed elsewhere.", version: r.version } };
+  }
+
+  if (req.method === "DELETE") {
+    return (await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: "Nothing to stop." } };
+  }
+
+  return { status: 405, json: { error: "Method not allowed." } };
+}

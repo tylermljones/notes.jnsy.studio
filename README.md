@@ -2,7 +2,7 @@
 
 Timestamped notes on mixes and stems, so feedback lands at the exact second, and on the exact part, it's about. Live at [notes.jnsy.studio](https://notes.jnsy.studio).
 
-Mix feedback usually arrives as "the vocal's a bit loud around the second chorus". Stem Notes lets you drop in a mix or a folder of stems, hear them in sync, and pin a note to a moment or a range, on one stem or the whole mix. Everything runs and is stored in the browser: no accounts, no server, and the audio never leaves your machine.
+Mix feedback usually arrives as "the vocal's a bit loud around the second chorus". Stem Notes lets you drop in a mix or a folder of stems, hear them in sync, and pin a note to a moment or a range, on one stem or the whole mix. Everything runs and is stored in the browser, with no accounts, and the audio never leaves your machine. The one exception is live links, and even then the server only ever holds encrypted notes it can't read.
 
 I spent years as a music producer and engineer, so this is a tool I wanted myself. I designed it and direct the work, and built it with Claude as the engineer. It's part of my portfolio at [jnsy.studio](https://jnsy.studio).
 
@@ -19,6 +19,7 @@ I spent years as a music producer and engineer, so this is a tool I wanted mysel
 - Sessions are saved in IndexedDB and listed on the start screen.
 - Listening tools: loop a selected range, zoom and scroll the timeline, and A/B against a reference track played at the mix's loudness. Search the notes.
 - Share and export: send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in without duplicates.
+- Live links: share a session's notes so they stay in step between people (and the Stem Notes Inbox plugin) within seconds, end-to-end encrypted.
 
 Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `L` loop the selection · `=`/`-` zoom · `Ctrl`+scroll zoom at the pointer · `Shift`+scroll move along · `R` mix / reference · `Home` back to start · `Esc` clear selection
 
@@ -58,25 +59,36 @@ The `.stemnotes` file is JSON with a `format` and `version`, so other tools can 
 
 The DAW markers are a one-track MIDI file with a tempo, 4/4, and a marker per note (`3 vox: harsh S's`). MIDI measures time in beats, so it asks for the project's tempo and start bar to put each marker at the right second.
 
+### Live links the server can't read
+
+A live link looks like `notes.jnsy.studio/#live=<key>`. The key is 32 random bytes made in your browser, and like a share link it sits after the `#`, so it's never sent to the server. From it each side derives three things with HKDF (a standard way to turn one secret into several): a room id the server files the notes under, a write token that proves you may change them, and an encryption key that never leaves the device.
+
+Notes are encrypted with XChaCha20-Poly1305 (via the audited `@noble/ciphers`) before they're sent, with the room id bound in so a blob can't be moved to another room. The server stores four things per room: the room id, a hash of the write token, a version number and the encrypted blob. Rooms expire after 90 days without a change, and anyone with the link can stop sharing, which deletes the room.
+
+Each open session checks for changes every 5 seconds while the page is visible (an unchanged room costs one tiny "not modified" reply) and sends its own edits within a second. Writes say which version they built on; if someone else got in first the server refuses, and the client fetches, merges and tries again, so two people can't overwrite each other. Merging is three-way: each session remembers the last copy both sides agreed on, so it can tell an edit from a deletion. A note changed on only one side takes that change; changed on both, the later edit wins; deleted on one side but edited on the other, the edit wins so no work disappears. Each person's stems have their own ids, so notes are translated by stem name, and a note on a stem you don't have shows on your mix but keeps its stem for everyone else.
+
+The same steps are written down as test vectors (`tests/fixtures/live-vectors.json`) and cross-checked against Node's own HKDF, so the C++ plugin can prove it agrees byte for byte.
+
 ### Notes on the right lane
 
 A note goes on the lane where you started dragging, or the lane you last clicked, or the whole mix. Change it any time with the chip next to the note. "Solo on jump" solos a stem note's stem when you click its time. Sessions from the single-track version are upgraded in place to one-stem sessions, with their notes kept.
 
 ## Stack
 
-- Next.js and React with TypeScript, exported as a static site and hosted on Vercel.
+- Next.js and React with TypeScript, hosted on Vercel. Pages are static; one small API route serves live links.
+- Live link storage: Redis through Vercel (a `REDIS_URL` connection, or Upstash's REST API), with an in-memory store for tests and local development. Set `REDIS_TEST_URL` to run the store tests against a real Redis.
 - Web Audio for playback, Web Workers for analysis, IndexedDB (via `idb`) for storage.
 - Unit tests with Node's built-in test runner; a browser test with Playwright.
-- `vercel.json` sends a strict content security policy and the usual hardening headers. Dependabot checks dependencies weekly.
+- `next.config.ts` sends a strict content security policy and the usual hardening headers. Dependabot checks dependencies weekly.
 
 ## Run it
 
 ```
 npm install
 npm run dev       # http://localhost:3000
-npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing and markers
-npm run build     # static export to ./out
-npm run test:e2e  # builds, then runs the Playwright browser test against ./out
+npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing, markers, live links
+npm run build     # production build
+npm run test:e2e  # builds, then runs the Playwright browser tests against `next start`
 ```
 
 The browser test needs Playwright's Chromium once: `npx playwright install chromium`.
@@ -95,6 +107,10 @@ src/
   lib/importStems.ts       Import pipeline: decode one at a time, analyse in the pool, progress, cancel
   lib/view.ts              Pure: zoom window, page-turning, ruler steps, loop timing
   lib/exchange.ts          Pure: .stemnotes file, share links, merging, text list, MIDI markers
+  lib/live.ts              Pure: live link keys, encryption, three-way merge
+  lib/liveSync.ts          Keeps a session in step with its live link (fetch, merge, send, retry)
+  lib/liveServer.ts        Live link server logic and stores (memory, Redis), kept apart from Next for testing
+  app/api/live/[room]/     The live link API route
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
   lib/db.ts                IndexedDB v2: projects (stems, mix, notes) and per-stem audio, v1 migration
@@ -103,7 +119,7 @@ src/
   components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen (drop zone, import progress, recent sessions)
 tests/*.test.ts            Unit tests
-tests/e2e/                 Playwright browser test and a tiny static server
+tests/e2e/                 Playwright browser tests (one runs two browsers on one live link)
 ```
 
 The DSP, stem and header code is kept pure (no browser APIs) so it can be unit tested in Node.
@@ -114,5 +130,8 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 2. ~~Multiple stems: synced playback, mute and solo, lanes, notes tied to a stem~~
 3. ~~Get notes out: share links, `.stemnotes` files, text, DAW markers~~
 4. ~~Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search~~
-5. Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead
-6. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
+5. ~~Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead~~
+6. ~~Live links, in the web app and the plugin~~
+7. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
+
+The plugin, [Stem Notes Inbox](https://github.com/tylermljones/stem-notes-inbox), is a Windows VST3: [download the latest](https://github.com/tylermljones/stem-notes-inbox/releases/latest/download/Stem-Notes-Inbox-Windows.zip).

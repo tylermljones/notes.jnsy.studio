@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from "idb";
 import type { Analysis } from "./dsp";
+import type { LiveState } from "./live";
 import type { StemKind } from "./stems";
 
 export type { StemKind };
@@ -15,6 +16,8 @@ export type Note = {
   createdAt: number;
   /** The stem this note is about, or null for the whole mix. */
   stemId: string | null;
+  /** Last edit, ms. Breaks ties when two people change the same note in a live link. */
+  updatedAt?: number;
 };
 
 export type Stem = {
@@ -57,6 +60,8 @@ export type Project = {
   notes: Note[];
   /** Added in Phase 3. Optional, so older sessions need no upgrade. */
   reference?: Reference;
+  /** Set while this session is shared by a live link. */
+  live?: LiveState;
 };
 
 /** Phase 1 shape, only read during the v1 → v2 migration. */

@@ -1,0 +1,11 @@
+{
+  "about": "Live link test vectors. Inputs: key, nonce, plaintext. Everything else is derived. See src/lib/live.ts.",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "room": "yPitVHUKN7SQ7z-qH6Iqeg",
+  "writeToken": "uYawk2MkQbgu9wA-Yj1rdm3WEpBJYkmwv1-CMH0GaxQ",
+  "writeTokenHash": "0aead764cf56b1296497eb504534630b5d6dcb800d6553cbf67f0995778701eb",
+  "encKeyHex": "0de7b8cd4f8ec325227edd241b34593e47dbf3c26a48e2cf658ae11c0a7dbd68",
+  "nonceHex": "808182838485868788898a8b8c8d8e8f9091929394959697",
+  "plaintext": "{\"format\":\"stem-notes\",\"version\":1,\"exportedAt\":1700000000000,\"session\":{\"id\":\"p1\",\"name\":\"Night Drive\",\"duration\":183.4,\"stems\":[{\"id\":\"s1\",\"name\":\"vox\",\"fileName\":\"vox.wav\",\"kind\":\"vocals\",\"duration\":183.4}]},\"notes\":[{\"id\":\"n1\",\"start\":12.3,\"end\":null,\"text\":\"S’s are harsh\",\"resolved\":false,\"createdAt\":1,\"stemId\":\"s1\",\"updatedAt\":2}]}",
+  "blob": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXiJHP13hhshLHlrxRJhaW3izgo6-zS67pRIBh7KJyuY4yLChbH2cAC7l1Gtl2A076q9VQq1_wrexruDCdQikyseLclTv3-n6wTm5D5eP_s4H5V3FdLsBaNBeXg9zH7Bf5vXuIF2gaWVXu4HSxNoC4wxSfU9sHtv1OZmnML8kgzHmejnXjXjqOeb4cRpKSn0fFxP3xj5yo2LrbiNxTXYdzVo9GLw3G-vLXoWC3055UAzQB36ULSb5oQY2_o8QWY8sl5IPeR33oeXftHWTghWFAKLrealt4_dYpleJySyHBQ2Xeet666JWjBx6jf1WnM893wt3Ljiqq5KXlemxIY3Qc7js5kXu7nR2xaGjALgJgnwQSg2jcejB-H6YShZ0ADURYdiZxIO57esvU_IubfHafalJeoQzt63VRSthypRvefGp3XJsZXIhL-7mUBgoYtQf2iKf0OIsNMT-Lhs7J2F_R-FegN-T9"
+}

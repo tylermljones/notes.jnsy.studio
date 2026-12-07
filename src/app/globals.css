@@ -232,3 +232,10 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .ref-name { color: #e6e0d6; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ref-status { color: #c2a272; }
 .note-search { width: 160px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 2px; padding: 2px 8px; font-size: 12px; }
+
+/* Live links */
+.btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+.live-pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--rule-strong); color: var(--text-2); white-space: nowrap; align-self: center; }
+.live-pill.synced::before, .live-pill.syncing::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #6a9a6a; }
+.live-pill.syncing::before { background: var(--text-2); }
+.live-pill.offline { border-color: var(--danger); color: var(--danger); }

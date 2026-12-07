@@ -15,11 +15,17 @@ import {
   type MergeResult,
   type NotesFile,
 } from "@/lib/exchange";
+import { liveLinkHash } from "@/lib/live";
+import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT, PLUGIN_PAGE_URL } from "@/lib/plugin";
 
 type Props = {
   project: Project;
   /** Merge a notes file into this session and say what happened. */
   onMerge: (file: NotesFile) => MergeResult;
+  /** Share this session by a live link. Returns the link's key. */
+  onStartLive: () => string;
+  /** Stop the live link for everyone. */
+  onStopLive: () => Promise<void>;
 };
 
 /** Save bytes or text as a download. */
@@ -67,7 +73,7 @@ export function mergeSummary(r: MergeResult, from: string) {
   return msg[0].toUpperCase() + msg.slice(1);
 }
 
-export function ShareMenu({ project, onMerge }: Props) {
+export function ShareMenu({ project, onMerge, onStartLive, onStopLive }: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -119,6 +125,21 @@ export function ShareMenu({ project, onMerge }: Props) {
     setStatus((await copy(text)) ? "Notes copied as text." : "Couldn't reach the clipboard. Try the download instead.");
   };
 
+  const liveKey = project.live?.key;
+  const liveUrl = liveKey ? `${location.origin}${location.pathname}${liveLinkHash(liveKey)}` : null;
+  const startLive = async () => {
+    const url = `${location.origin}${location.pathname}${liveLinkHash(onStartLive())}`;
+    setStatus((await copy(url)) ? "Live link copied. Anyone who opens it sees changes as they happen." : "Live link started. Copy it below.");
+  };
+  const copyLive = async () => {
+    if (liveUrl) setStatus((await copy(liveUrl)) ? "Live link copied." : "Copy the link below.");
+  };
+  const stopLive = async () => {
+    if (!window.confirm("Stop this live link for everyone? The notes stay in each person's session, they just stop syncing.")) return;
+    await onStopLive();
+    setStatus("Live link stopped. Your notes are still here.");
+  };
+
   const importFile = async (f: File) => {
     try {
       const parsed = parseNotesFile(await f.text());
@@ -154,6 +175,40 @@ export function ShareMenu({ project, onMerge }: Props) {
               </button>
             </div>
             {link && <input className="share-link" readOnly value={link} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} />}
+          </section>
+
+          <section>
+            <h3>Live link</h3>
+            <p className="muted">
+              Stays in step: notes added, edited or ticked off on either side show up on the other within seconds,
+              including in the Stem Notes Inbox plugin. Notes are encrypted before they leave this browser, so our
+              server can&apos;t read them. Anyone with the link can change them.
+            </p>
+            <p className="muted">
+              <a className="link" href={PLUGIN_DOWNLOAD_URL}>
+                Get the DAW plugin
+              </a>{" "}
+              (Windows VST3, <a className="link" href={PLUGIN_PAGE_URL}>about it</a>). {PLUGIN_INSTALL_HINT}
+            </p>
+            {liveUrl ? (
+              <>
+                <div className="share-row">
+                  <button type="button" className="btn" onClick={() => void copyLive()}>
+                    Copy live link
+                  </button>
+                  <button type="button" className="btn danger" onClick={() => void stopLive()}>
+                    Stop sharing
+                  </button>
+                </div>
+                <input className="share-link" readOnly value={liveUrl} aria-label="Live link" onFocus={(e) => e.currentTarget.select()} />
+              </>
+            ) : (
+              <div className="share-row">
+                <button type="button" className="btn" onClick={() => void startLive()}>
+                  Start live link
+                </button>
+              </div>
+            )}
           </section>
 
           <section>
