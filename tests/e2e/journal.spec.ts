@@ -53,3 +53,48 @@ test("changing type keeps the brief", async ({ page }) => {
   await expect(page.getByRole("radio", { name: /^Software/ })).toBeChecked();
   await expect(page.getByLabel("The idea")).toHaveValue("A habit tracker");
 });
+
+// A 1x1 PNG.
+export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+
+test("mood board takes a link and an image", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+
+  await taste.getByLabel("Link address").fill("example.com/ref");
+  await taste.getByLabel("Link title").fill("Reference site");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  const link = taste.getByRole("link", { name: "Reference site" });
+  await expect(link).toHaveAttribute("href", "https://example.com/ref");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+  await taste.getByTestId("taste-file-input").setInputFiles({ name: "sunset.png", mimeType: "image/png", buffer: PNG });
+  await expect(taste.getByRole("img", { name: "sunset" })).toBeVisible();
+
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-taste").getByRole("link", { name: "Reference site" })).toBeVisible();
+  await expect(page.locator("#stage-taste").getByRole("img", { name: "sunset" })).toBeVisible();
+
+  await page.locator("#stage-taste").getByRole("button", { name: "Delete Reference site" }).click();
+  await expect(page.locator("#stage-taste").getByRole("link", { name: "Reference site" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("mood board refuses unsafe links and non-images", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("javascript:alert(1)");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  await expect(taste.getByRole("alert")).toContainText("web address");
+  await expect(taste.locator(".taste-card")).toHaveCount(0);
+
+  await taste.getByTestId("taste-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
+  await expect(taste.getByRole("alert")).toContainText("Only images and links");
+  await expect(taste.locator(".taste-card")).toHaveCount(0);
+});

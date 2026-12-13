@@ -264,3 +264,12 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .journal-body { grid-template-columns: 1fr; gap: 16px; }
   .stage-rail { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+.taste-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+.taste-add .row { grid-column: 1 / -1; }
+.taste-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.taste-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--rule); border-radius: 2px; background: var(--panel); min-width: 0; }
+.taste-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 2px; }
+.taste-card a { overflow-wrap: anywhere; }
+.taste-host { font-size: 11px; }
+.taste-note { background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 2px 0; font-size: 12px; }
+.taste-missing { aspect-ratio: 4 / 3; display: grid; place-items: center; border: 1px dashed var(--rule-strong); }
