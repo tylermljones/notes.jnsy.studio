@@ -224,3 +224,49 @@ test("software audit is a plain notes list", async ({ page }) => {
   await page.locator(".journal-open").first().click();
   await expect(page.locator("#stage-audit").getByLabel("Audit note 1", { exact: true })).toHaveValue("Onboarding is too long");
 });
+
+const PNG2 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64");
+
+test("release toggles between draft and final for a visual project", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Poster", "Visual");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: "v1.png", mimeType: "image/png", buffer: PNG });
+  const release = page.locator("#stage-release");
+  await release.getByTestId("final-file-input").setInputFiles({ name: "final.png", mimeType: "image/png", buffer: PNG2 });
+  await expect(release.getByText("final.png")).toBeVisible();
+
+  const shown = release.getByRole("img", { name: "Final: final.png" });
+  await expect(release.getByRole("button", { name: "Final" })).toHaveAttribute("aria-pressed", "true");
+  await expect(shown).toBeVisible();
+  const finalSrc = await shown.getAttribute("src");
+  await release.getByRole("button", { name: "Draft" }).click();
+  await expect(release.getByRole("button", { name: "Draft" })).toHaveAttribute("aria-pressed", "true");
+  const draftImg = release.getByRole("img", { name: "Draft: v1.png" });
+  await expect(draftImg).toBeVisible();
+  expect(await draftImg.getAttribute("src")).not.toBe(finalSrc);
+
+  await release.getByLabel("What did you learn?").fill("Less is more");
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-release").getByLabel("What did you learn?")).toHaveValue("Less is more");
+  await expect(page.locator("#stage-release").getByText("final.png")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("release toggles between draft and final for music, level matched", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Song", "Music");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  const release = page.locator("#stage-release");
+  await expect(release.getByRole("button", { name: "Final", exact: true })).toBeDisabled();
+  await release.getByTestId("final-file-input").setInputFiles({ name: SECOND_SONG.name, mimeType: "audio/wav", buffer: SECOND_SONG.data });
+  await expect(release.getByText(/Final is .*(louder|quieter|same loudness)/)).toBeVisible({ timeout: 30_000 });
+  await release.getByRole("button", { name: "Final", exact: true }).click();
+  await expect(release.getByRole("button", { name: "Final", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await release.getByRole("button", { name: "Draft", exact: true }).click();
+  await expect(release.getByRole("button", { name: "Draft", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});

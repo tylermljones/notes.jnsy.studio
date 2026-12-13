@@ -7,6 +7,7 @@ import { AssetsStage } from "./AssetsStage";
 import { AuditStage } from "./AuditStage";
 import { BriefStage } from "./BriefStage";
 import { DraftStage } from "./DraftStage";
+import { ReleaseStage } from "./ReleaseStage";
 import { StageRail } from "./StageRail";
 import { TasteStage } from "./TasteStage";
 import { TightenStage } from "./TightenStage";
@@ -35,7 +36,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
     draft: <DraftStage journal={journal} update={update} engine={engine} />,
     audit: <AuditStage journal={journal} update={update} engine={engine} session={session} />,
     tighten: <TightenStage journal={journal} update={update} />,
-    release: <p className="muted">Release is coming next.</p>,
+    release: <ReleaseStage journal={journal} update={update} engine={engine} session={session} />,
   };
 
   return (
