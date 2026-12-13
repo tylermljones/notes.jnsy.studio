@@ -258,7 +258,8 @@ export default function Home() {
 
       {view.kind === "busy" ? (
         <ImportPanel label={view.label} progress={view.progress} onCancel={() => abortRef.current?.abort()} />
-      ) : (
+      ) : pending ? (
+        // Only shown when someone opens a share or live link and needs to add the audio it belongs to.
         <div className="drop-wrap">
           <button type="button" className={`drop${dragging ? " over" : ""}`} onClick={() => fileRef.current?.click()}>
             <span className="drop-title">Just add notes to an audio file</span>
@@ -273,7 +274,7 @@ export default function Home() {
             </a>
           </span>
         </div>
-      )}
+      ) : null}
       <input
         ref={fileRef}
         type="file"
