@@ -75,3 +75,15 @@ export async function getFile(journalId: string, slot: string): Promise<Blob | n
 export async function deleteFile(journalId: string, slot: string): Promise<void> {
   await (await getDb()).delete("files", fileKey(journalId, slot));
 }
+
+/** Every stored file of a journal, by slot (`draft`, `taste/<id>` and so on). */
+export async function listFiles(journalId: string): Promise<Map<string, Blob>> {
+  const d = await getDb();
+  const out = new Map<string, Blob>();
+  let cursor = await d.transaction("files").store.openCursor(journalFileRange(journalId));
+  while (cursor) {
+    out.set(cursor.key.slice(journalId.length + 1), cursor.value);
+    cursor = await cursor.continue();
+  }
+  return out;
+}

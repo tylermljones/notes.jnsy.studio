@@ -252,7 +252,7 @@ export default function Home() {
         <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser and never leaves it.</p>
       </header>
 
-      <JournalList onOpen={(id) => setView({ kind: "journal", id })} />
+      <JournalList getEngine={engine} onOpen={(id) => setView({ kind: "journal", id })} />
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
 

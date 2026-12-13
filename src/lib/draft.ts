@@ -1,4 +1,4 @@
-import { deleteProject, saveProject } from "./db";
+import { deleteProject, saveProject, type Project } from "./db";
 import type { Engine } from "./engine";
 import { importStems, type ImportProgress } from "./importStems";
 import { toolsFor, type FileRef, type Journal } from "./journal";
@@ -15,6 +15,19 @@ const refOf = (file: File, sessionId?: string): FileRef => ({
   ...(sessionId ? { sessionId } : {}),
 });
 
+/** Read an audio file into a saved one-file audio session (what the audit opens). */
+export async function importSession(
+  name: string,
+  file: File,
+  engine: Engine,
+  onProgress: (p: ImportProgress) => void,
+  signal: AbortSignal,
+): Promise<Project> {
+  const result = await importStems([file], { projectName: name, engine, signal, onProgress });
+  await saveProject(result.project, result.audio);
+  return result.project;
+}
+
 /**
  * Store the first draft. For music the file becomes a one-file audio session, saved once, so the audit
  * can open it. For other types the file is kept as it is.
@@ -28,9 +41,7 @@ export async function addDraft(
 ): Promise<{ draft: FileRef }> {
   if (toolsFor(journal.type).waveformAudit) {
     if (!isAudioFileName(file.name)) throw new DraftFileError("That isn't an audio file. Use WAV, AIFF, FLAC, MP3, M4A, OGG or Opus.");
-    const result = await importStems([file], { projectName: journal.name, engine, signal, onProgress });
-    await saveProject(result.project, result.audio);
-    return { draft: refOf(file, result.project.id) };
+    return { draft: refOf(file, (await importSession(journal.name, file, engine, onProgress, signal)).id) };
   }
   await putFile(journal.id, "draft", file);
   return { draft: refOf(file) };

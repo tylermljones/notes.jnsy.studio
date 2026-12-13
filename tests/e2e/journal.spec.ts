@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { SONG, watchErrors, wav, sin } from "./helpers";
 
 export async function newJournal(page: Page, name: string, type: "Music" | "Software" | "Visual" | "Something else" = "Music") {
@@ -269,4 +270,42 @@ test("release toggles between draft and final for music, level matched", async (
   await release.getByRole("button", { name: "Draft", exact: true }).click();
   await expect(release.getByRole("button", { name: "Draft", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
+});
+
+test("export then import restores a journal as a copy, audio notes included", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Night drive", "Music");
+  await page.getByLabel("The idea").fill("A slow synth piece");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  const lane = page.locator('#stage-audit .wave-area[data-lane="mix"]');
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+  await lane.scrollIntoViewIfNeeded();
+  const box = (await lane.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await page.keyboard.press("c");
+  await page.locator("#stage-audit").getByLabel("Note", { exact: true }).fill("intro drags");
+  await page.waitForTimeout(800);
+
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export journal" }).click()]);
+  expect(dl.suggestedFilename()).toBe("Night drive.journal");
+  const bytes = await readFile((await dl.path())!);
+
+  await page.getByRole("button", { name: "← Library" }).click();
+  await page.getByTestId("journal-import-input").setInputFiles({ name: "Night drive.journal", mimeType: "application/octet-stream", buffer: bytes });
+  await expect(page.locator(".journal-open")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.locator(".journal-open", { hasText: "Night drive (copy)" })).toBeVisible();
+
+  await page.locator(".journal-open", { hasText: "Night drive (copy)" }).click();
+  await expect(page.getByLabel("The idea")).toHaveValue("A slow synth piece");
+  await expect(page.locator("#stage-draft").getByText("Song.wav")).toBeVisible();
+  await expect(page.locator("#stage-audit").getByLabel("Note", { exact: true })).toHaveValue("intro drags", { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("a file that isn't a journal backup is refused and nothing is added", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("journal-import-input").setInputFiles({ name: "x.journal", mimeType: "application/octet-stream", buffer: Buffer.from('{"hello":1} and some more bytes') });
+  await expect(page.locator("p.error")).toContainText("isn't a journal backup");
+  await expect(page.locator(".journal-open")).toHaveCount(0);
 });

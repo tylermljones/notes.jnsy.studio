@@ -5,6 +5,7 @@ import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
 import { AuditStage } from "./AuditStage";
+import { exportJournal } from "@/lib/journalBackup";
 import { BriefStage } from "./BriefStage";
 import { DraftStage } from "./DraftStage";
 import { ReleaseStage } from "./ReleaseStage";
@@ -51,6 +52,22 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
           aria-label="Journal name"
           onChange={(e) => update((j) => ({ ...j, name: e.target.value }))}
         />
+        <button
+          type="button"
+          className="link"
+          onClick={async () => {
+            await flush();
+            const { blob, fileName } = await exportJournal(id);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = fileName;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          }}
+        >
+          Export journal
+        </button>
         {saveError && <span className="error" role="alert">{saveError}</span>}
       </header>
       <div className="journal-body">
