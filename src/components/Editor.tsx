@@ -19,12 +19,15 @@ type Props = {
   engine: Engine;
   /** Shown once as dismissible banners (short stems, memory). */
   warnings: string[];
-  onClose: () => void;
+  onClose?: () => void;
+  /** Inside a journal's audit: no library button or session name, no reference slot, and shortcuts only while it has focus. */
+  embedded?: boolean;
 };
 
 const fmtLufs = (v: number) => (isFinite(v) ? `${v.toFixed(1).replace("-", "−")}` : "—");
 
-export function Editor({ project: initial, engine, warnings: initialWarnings, onClose }: Props) {
+export function Editor({ project: initial, engine, warnings: initialWarnings, onClose, embedded = false }: Props) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [project, setProject] = useState(initial);
   const [playing, setPlaying] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -177,6 +180,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (embedded && !rootRef.current?.contains(el)) return;
       // Arrows belong to a focused volume slider or dropdown.
       const control = el.tagName === "SELECT" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "range");
       if (control && e.key.startsWith("Arrow")) return;
@@ -196,7 +200,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         zoom(0.5);
       } else if (e.key === "-" || e.key === "_") {
         zoom(2);
-      } else if ((e.key === "r" || e.key === "R") && engine.hasReference) {
+      } else if ((e.key === "r" || e.key === "R") && !embedded && engine.hasReference) {
         listen(engine.listening === "mix" ? "ref" : "mix");
       } else if (e.key === "Home") {
         seek(0);
@@ -206,7 +210,10 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, addNote, seek, engine, toggleLoop, zoom, listen]);
+  }, [toggle, addNote, seek, engine, embedded, toggleLoop, zoom, listen]);
+
+  // Inside a journal the page can scroll away from the player: stop it when the audit goes.
+  useEffect(() => (embedded ? () => engine.pause() : undefined), [embedded, engine]);
 
   const sorted = useMemo(() => [...notes].sort((a, b) => a.start - b.start), [notes]);
 
@@ -224,17 +231,31 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   const open = notes.filter((n) => !n.resolved).length;
 
   return (
-    <main className="editor">
+    <div
+      ref={rootRef}
+      className={`editor${embedded ? " embedded" : ""}`}
+      role={embedded ? "region" : "main"}
+      aria-label={embedded ? "Audio audit" : undefined}
+      tabIndex={embedded ? -1 : undefined}
+      onPointerDown={(e) => {
+        // Give the audit the keyboard when it's clicked, without stealing focus from a field inside it.
+        if (embedded && !(e.target as HTMLElement).closest("input, textarea, select, button")) rootRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <header className="editor-head">
-        <button type="button" className="link" onClick={onClose}>
-          ← Library
-        </button>
-        <input
-          className="title-input"
-          value={project.name}
-          aria-label="Session name"
-          onChange={(e) => update((p) => ({ ...p, name: e.target.value }))}
-        />
+        {!embedded && (
+          <>
+            <button type="button" className="link" onClick={onClose}>
+              ← Library
+            </button>
+            <input
+              className="title-input"
+              value={project.name}
+              aria-label="Session name"
+              onChange={(e) => update((p) => ({ ...p, name: e.target.value }))}
+            />
+          </>
+        )}
         <dl className="stats" title="Measured on the whole file">
           <div><dt>Integrated</dt><dd>{fmtLufs(mix.integrated)} LUFS</dd></div>
           <div><dt>Max short-term</dt><dd>{fmtLufs(mix.maxShortTerm)}</dd></div>
@@ -303,7 +324,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
             Add note <kbd>C</kbd>
           </button>
         </div>
-        <div className="ref-bar">
+        {!embedded && <div className="ref-bar">
           {reference ? (
             <>
               <span className="ab" role="group" aria-label="Listen to">
@@ -343,7 +364,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
               if (f) void addReference(f);
             }}
           />
-        </div>
+        </div>}
       </section>
 
       <section className="notes" aria-label="Notes">
@@ -411,11 +432,11 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         <span><kbd>L</kbd> loop selection</span>
         <span><kbd>=</kbd><kbd>-</kbd> zoom</span>
         <span><kbd>Ctrl</kbd>+scroll zoom · <kbd>Shift</kbd>+scroll move</span>
-        <span><kbd>R</kbd> mix / reference</span>
+        {!embedded && <span><kbd>R</kbd> mix / reference</span>}
         <span><kbd>Home</kbd> start</span>
         <span><kbd>Esc</kbd> clear selection</span>
       </footer>
-    </main>
+    </div>
   );
 }
 

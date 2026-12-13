@@ -283,3 +283,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .file-name { overflow-wrap: anywhere; }
 .drop.small { height: 120px; }
 .drop-note { display: flex; justify-content: space-between; align-items: center; }
+.editor.embedded { max-width: none; padding: 0; outline: none; }
+.audit-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.audit-notes li { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 12px; align-items: start; }
+.audit-notes li.resolved textarea { opacity: .55; text-decoration: line-through; }
+.audit-notes textarea { width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 2px; padding: 6px 8px; resize: vertical; }

@@ -186,3 +186,41 @@ test("a software draft takes any file", async ({ page }) => {
   await draft.getByRole("button", { name: "Remove" }).click();
   await expect(draft.getByText("build.zip")).toHaveCount(0);
 });
+
+test("music audit: pin a note on the draft and keep it after reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Song", "Music");
+  await expect(page.locator("#stage-audit")).toContainText("Add a draft in step 3");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  const lane = page.locator('#stage-audit .wave-area[data-lane="mix"]');
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+  // The audit is further down the one page, so bring it into view before using mouse coordinates.
+  await lane.scrollIntoViewIfNeeded();
+  const box = (await lane.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await page.keyboard.press("c");
+  await page.locator("#stage-audit").getByLabel("Note", { exact: true }).fill("intro drags");
+  await page.waitForTimeout(800);
+
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-audit").getByLabel("Note", { exact: true })).toHaveValue("intro drags", { timeout: 30_000 });
+  // The audit doesn't offer a library button or its own reference slot.
+  await expect(page.locator("#stage-audit").getByRole("button", { name: "← Library" })).toHaveCount(0);
+  await expect(page.locator("#stage-audit").getByText("Add a reference track")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("software audit is a plain notes list", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "App", "Software");
+  const audit = page.locator("#stage-audit");
+  await expect(audit.locator(".wave-area")).toHaveCount(0);
+  await audit.getByRole("button", { name: "Add audit note" }).click();
+  await audit.getByLabel("Audit note 1", { exact: true }).fill("Onboarding is too long");
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-audit").getByLabel("Audit note 1", { exact: true })).toHaveValue("Onboarding is too long");
+});
