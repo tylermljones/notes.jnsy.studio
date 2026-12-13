@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
 import { CancelledError } from "@/lib/analyzeFile";
-import { deleteProject, listProjects, loadProject, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
+import { deleteProject, listProjects, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
 import { Engine, formatTime } from "@/lib/engine";
 import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
-import { importStems, openReference, openStems, type ImportProgress } from "@/lib/importStems";
-import { matchGainDb } from "@/lib/dsp";
+import { importStems, type ImportProgress } from "@/lib/importStems";
 import { MAX_STEMS } from "@/lib/stems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
+import { openAudioSession } from "@/lib/session";
 import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT } from "@/lib/plugin";
 
 type Pending = { file: NotesFile; from: string; live?: string };
@@ -171,21 +171,13 @@ export default function Home() {
     abortRef.current = abort;
     try {
       setView({ kind: "busy", label: "Opening", progress: null });
-      const found = await loadProject(id);
-      if (!found) throw new Error("missing");
-      const buffers = await openStems(found.project, found.audio, {
-        engine: engine(),
+      const project = await openAudioSession(id, engine(), {
         signal: abort.signal,
-        onProgress: (progress) => setView({ kind: "busy", label: `Opening ${found.project.name}`, progress }),
+        onProgress: (progress, name) => setView({ kind: "busy", label: `Opening ${name}`, progress }),
       });
-      engine().load(found.project.stems.map((s) => ({ ...s, buffer: buffers.get(s.id)! })));
-      // A missing or unreadable reference shouldn't stop the session opening.
-      const ref = found.project.reference;
-      const refBuffer = await openReference(found.project, found.audio, engine()).catch(() => null);
-      if (ref && refBuffer) engine().setReference(refBuffer, matchGainDb(found.project.mix.integrated, ref.integrated));
-      const merged = takePending(found.project);
-      if (merged) await saveProject(found.project);
-      setView({ kind: "editor", project: found.project, warnings: merged ? [merged] : [] });
+      const merged = takePending(project);
+      if (merged) await saveProject(project);
+      setView({ kind: "editor", project, warnings: merged ? [merged] : [] });
     } catch (e) {
       if (!(e instanceof CancelledError)) {
         console.error(e);
