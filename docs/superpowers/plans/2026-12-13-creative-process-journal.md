@@ -16,7 +16,8 @@
 - No accounts, no server storage of journals, audio or images; nothing new leaves the browser.
 - `.stemnotes` format version 1, `src/lib/exchange.ts`, `src/lib/live*.ts` and `src/lib/plugin.ts` are not changed (the Stem Notes Inbox plugin depends on them).
 - Existing saved audio sessions (DB v2 `projects` and `audio` stores) must survive the upgrade and still open.
-- Stage rail reads: Brief, then 1 Taste shopping, 2 Asset creation, 3 Assemble draft, 4 Critical audit, 5 Tighten up, 6 Release and reflect.
+- A journal is ONE scrolling page: every stage is a section on that page, in order, so the whole project is visible together. The left rail is a sticky jump menu that scrolls to a section; it is not separate pages.
+- Section headings read: Brief, then 1 Taste shopping, 2 Asset creation, 3 Assemble draft, 4 Critical audit, 5 Tighten up, 6 Release and reflect.
 - Project types: music, software, visual, other. Only music gets the waveform audit. Changing type never deletes data.
 - Replacing a draft or final asks for confirmation first.
 - Run `npm test` and `npm run build` before each commit that touches `src/`; e2e with `npm run test:e2e`.
@@ -28,6 +29,7 @@
 - Browser storage full while saving a file: show a plain-English message, keep the previous state, leave no half-saved record.
 - Old v2 database with sessions upgrades to v3 with every session intact and openable.
 - Importing a corrupt, truncated or wrong-format backup file: clear error, nothing saved.
+- A long page with a big embedded waveform and image grid stays responsive, and only one audio player plays at once.
 - Opening a journal whose audio the browser evicted: the written stages still open; the audit says the audio is missing and offers to re-upload.
 - Legacy multi-stem sessions still open and play as the summed mix, notes keep their stem names.
 - Dropping a non-image on the mood board, or an image over the size limit: refused with a reason.
@@ -138,11 +140,11 @@
   - `type StageProps = { journal: Journal; update: (fn: (j: Journal) => Journal) => void }` used by every stage component.
   - `NotesField({ label, hint, value, onChange }: {...})`: labelled textarea that auto-grows.
   - Library props: `onOpenJournal(id)`, `onOpenSession(id)`; it lists journals first, then old audio sessions under "Earlier audio sessions", keeps the pending share-link banner and a secondary single-audio-file drop ("Just add notes to an audio file") that uses the existing import flow.
-  - `JournalView({ id, engine, onClose })`: header (back to library, editable name, type shown), left `StageRail` (Brief, then 1 to 6, a dot when a stage has content), stage page on the right; remembers `lastStage`.
+  - `JournalView({ id, engine, onClose })`: header (back to library, editable name, type shown), a sticky `StageRail` of jump links (Brief, then 1 to 6, a dot when a section has content), and all seven sections stacked on one page, each with `id="stage-<id>"`. The rail highlights the section in view and `lastStage` records the one the visitor last edited. JournalView opens the audio session once (music with a draft) and passes it to both Audit and Release.
 
-- [ ] **Step 1: Write the failing e2e test** `journal.spec.ts` > `"make a journal, fill the brief, and it survives a reload"`: open `/`, click "New journal", enter "Night drive", choose "Music", create; assert the rail shows the seven labels in order; type into Inspiration, Idea and Wants; open "5 Tighten up", type; reload; assert all four texts persist and the journal appears in the library list. Add `"changing type keeps the brief"`: switch type to Software in Brief, assert the text remains and "4 Critical audit" no longer says waveform (see Task 9 copy).
+- [ ] **Step 1: Write the failing e2e test** `journal.spec.ts` > `"make a journal, fill the brief, and it survives a reload"`: open `/`, click "New journal", enter "Night drive", choose "Music", create; assert the seven section headings are on the one page in order and clicking a rail link scrolls its section into view; type into Inspiration, Idea and Wants; scroll to "5 Tighten up" on the same page, type; reload; assert all four texts persist and the journal appears in the library list. Add `"changing type keeps the brief"`: switch type to Software in Brief, assert the text remains and the Critical audit section no longer shows a waveform (see Task 9).
 - [ ] **Step 2: Run** `npm run test:e2e -- journal.spec.ts`; expect FAIL.
-- [ ] **Step 3: Implement** the components above. `page.tsx` keeps the `View` union and adds `{ kind: "journal"; id: string }`. The type picker lives at the top of `BriefStage` as "What are we working on today?" with the four `JOURNAL_TYPES` as radio cards. Stage components for later tasks render a placeholder `<p>` until their task.
+- [ ] **Step 3: Implement** the components above. `page.tsx` keeps the `View` union and adds `{ kind: "journal"; id: string }`. The type picker lives at the top of `BriefStage` as "What are we working on today?" with the four `JOURNAL_TYPES` as radio cards. Sections for later tasks render a placeholder `<p>` until their task.
 - [ ] **Step 4: Run** `npm run build` and `npm run test:e2e`; PASS.
 - [ ] **Step 5: Commit** "Journal shell, Brief and Tighten up".
 
@@ -202,13 +204,13 @@
 **Interfaces:**
 - Consumes: `openAudioSession` (Task 3), `Editor`, `Journal.draft.sessionId`, `AuditNote`.
 - Produces: `AuditStage({ journal, update, engine })`.
-  - Music and a draft present: opens the session with `openAudioSession` and renders `<Editor embedded .../>`. If `openAudioSession` throws "missing" show "The browser cleared this draft's audio. Upload it again in step 3." (written stages stay usable).
+  - Music and a draft present: uses the session JournalView already opened and renders `<Editor embedded .../>`. If `openAudioSession` throws "missing" show "The browser cleared this draft's audio. Upload it again in step 3." (written stages stay usable).
   - Music with no draft: "Add a draft in step 3 to listen and pin notes."
   - Other types: a plain list of notes (text, resolved tick, delete), stored in `journal.auditNotes`, with the heading "Critical audit" and the line "Notes here feed Tighten up."
-  - Rail label for music reads "4 Critical audit" and for other types the same label (the difference is the page contents).
+  - The section heading is "4 Critical audit" for every type (only the contents differ).
 
-- [ ] **Step 1: Failing e2e:** `"music audit: pin a note on the draft and keep it after reload"` (upload wav in step 3, open step 4, press `C`, type a note, reload, open the stage, assert the note). `"software audit is a plain notes list"`.
-- [ ] **Step 2: Run;** FAIL. **Step 3: Implement.** Dispose engine playback on stage change (`engine.pause()` on unmount). **Step 4: Run** build and e2e; PASS.
+- [ ] **Step 1: Failing e2e:** `"music audit: pin a note on the draft and keep it after reload"` (upload wav in step 3, scroll to section 4, press `C`, type a note, reload, open the stage, assert the note). `"software audit is a plain notes list"`.
+- [ ] **Step 2: Run;** FAIL. **Step 3: Implement.** Pause playback when the section scrolls out of view or the journal closes. Audit and Release share the one loaded audio session and engine, so only one thing plays at a time: starting one pauses the other. **Step 4: Run** build and e2e; PASS.
 - [ ] **Step 5: Commit** "Critical audit stage".
 
 ### Task 10: Release and reflect
