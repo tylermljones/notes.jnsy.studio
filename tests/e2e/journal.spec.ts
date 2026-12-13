@@ -309,3 +309,67 @@ test("a file that isn't a journal backup is refused and nothing is added", async
   await expect(page.locator("p.error")).toContainText("isn't a journal backup");
   await expect(page.locator(".journal-open")).toHaveCount(0);
 });
+
+test("a music journal goes from brief to release on one page", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Whole journey", "Music");
+
+  await page.getByLabel("The idea").fill("A slow synth piece");
+  await page.locator("#stage-taste").getByLabel("Link address").fill("example.com/mood");
+  await page.locator("#stage-taste").getByRole("button", { name: "Add link" }).click();
+  await page.locator("#stage-assets").getByRole("button", { name: "Add asset" }).click();
+  await page.locator("#stage-assets").getByLabel("Asset name").fill("Pad");
+  await page.locator("#stage-assets").getByLabel("Why it's here").fill("Carries the mood");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  await expect(page.locator('#stage-audit .wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel("Mixdown notes, redirection, changes").fill("Less low end");
+  await page.locator("#stage-release").getByTestId("final-file-input").setInputFiles({ name: SECOND_SONG.name, mimeType: "audio/wav", buffer: SECOND_SONG.data });
+  await expect(page.locator("#stage-release").getByText(/Final is .*(louder|quieter|same loudness)/)).toBeVisible({ timeout: 30_000 });
+  await page.locator("#stage-release").getByLabel("What did you learn?").fill("Keep it simple");
+
+  // Every section shows it has something in it.
+  await expect(page.getByRole("navigation", { name: "Stages" }).locator(".dot.on")).toHaveCount(7);
+  await page.waitForTimeout(800);
+  await page.reload();
+  await expect(page.locator(".journal-open")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("an image over 15 MB is refused with a reason", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Big", "Visual");
+  const taste = page.locator("#stage-taste");
+  await taste.getByTestId("taste-file-input").setInputFiles({ name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(16 * 1024 * 1024) });
+  await expect(taste.getByRole("alert")).toContainText("over 15 MB");
+  await expect(taste.locator(".taste-card")).toHaveCount(0);
+});
+
+test("if the browser clears the draft's audio, the rest of the journal still opens", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Evicted", "Music");
+  await page.getByLabel("The idea").fill("still here");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  await expect(page.locator('#stage-audit .wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(800);
+  // Simulate the browser clearing stored audio.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const req = indexedDB.open("stem-notes");
+        req.onsuccess = () => {
+          const tx = req.result.transaction("audio", "readwrite");
+          tx.objectStore("audio").clear();
+          tx.oncomplete = () => {
+            req.result.close();
+            resolve();
+          };
+        };
+      }),
+  );
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.getByLabel("The idea")).toHaveValue("still here");
+  await expect(page.locator("#stage-audit")).toContainText("cleared this draft", { timeout: 30_000 });
+  await expect(page.locator("#stage-draft").getByText("Song.wav")).toBeVisible();
+});

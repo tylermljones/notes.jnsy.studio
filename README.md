@@ -1,27 +1,29 @@
-# Stem Notes
+# Creative journal (formerly Stem Notes)
 
-Timestamped notes on mixes and stems, so feedback lands at the exact second, and on the exact part, it's about. Live at [notes.jnsy.studio](https://notes.jnsy.studio).
+A journal for taking a creative project from first idea to release, kept in your own browser so anyone can use it with no account. Live at [notes.jnsy.studio](https://notes.jnsy.studio).
 
-Mix feedback usually arrives as "the vocal's a bit loud around the second chorus". Stem Notes lets you drop in a mix or a folder of stems, hear them in sync, and pin a note to a moment or a range, on one stem or the whole mix. Everything runs and is stored in the browser, with no accounts, and the audio never leaves your machine. The one exception is live links, and even then the server only ever holds encrypted notes it can't read.
+Each project is one long page that holds the whole process, in order: a brief, taste shopping, asset creation, an assembled draft, a critical audit, tightening up, and release and reflection. For music, the audit is the original Stem Notes tool: a waveform with timestamped notes pinned to the exact second they are about.
 
-I spent years as a music producer and engineer, so this is a tool I wanted myself. I designed it and direct the work, and built it with Claude as the engineer. It's part of my portfolio at [jnsy.studio](https://jnsy.studio).
+I spent years as a music producer and engineer, so I wanted my own process written down somewhere I'd actually use it. I designed it and direct the work, and built it with Claude as the engineer. It's part of my portfolio at [jnsy.studio](https://jnsy.studio).
 
 ## What it does
 
-- Drop in a mix, several stems, or a whole folder (up to 16 stems).
-- Stems play back sample-locked, with mute, solo and volume per stem, following DAW rules.
-- Each stem gets its own waveform lane under a mix lane (the stems summed).
-- An RGB frequency waveform: lows red (under 200 Hz), mids green, highs blue (over 2.5 kHz).
-- Waveform height is plotted in LUFS, with reference lines at −6, −9, −14 (the streaming target) and −23.
-- Integrated, max short-term and max momentary loudness (ITU-R BS.1770-4 / EBU R128), plus sample peak.
-- Click to seek, drag to select a range, and add a note at the playhead or on the range.
-- Mark notes done, delete them, and jump to them from the list or from markers on the waveform.
-- Sessions are saved in IndexedDB and listed on the start screen.
-- Listening tools: loop a selected range, zoom and scroll the timeline, and A/B against a reference track played at the mix's loudness. Search the notes.
-- Share and export: send notes as a link or a `.stemnotes` file, copy them as text, or download a MIDI file of markers for your DAW. Bring notes back in without duplicates.
-- Live links: share a session's notes so they stay in step between people (and the Stem Notes Inbox plugin) within seconds, end-to-end encrypted.
+One page per project, with a sticky list on the left that jumps to each section:
 
-Shortcuts: `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `↑/↓` move lane focus · `M` mute focused stem · `S` solo focused stem · `Shift+S` clear solos · `0` unmute and unsolo all · `L` loop the selection · `=`/`-` zoom · `Ctrl`+scroll zoom at the pointer · `Shift`+scroll move along · `R` mix / reference · `Home` back to start · `Esc` clear selection
+- Brief: a "what are we working on today" picker (music, software, visual, something else), then written notes for the inspiration, the overall idea and what you want. The type decides which tools show up. Changing it never deletes anything.
+- 1 Taste shopping: a mood board of links and images (drop, paste or pick). Links must be web addresses; images are stored in the browser.
+- 2 Asset creation: a list of what goes into the project, each with a reason it's there and an optional attached file.
+- 3 Assemble draft: one upload slot for the first iteration. Music takes one audio file; other types take any file.
+- 4 Critical audit: for music, the draft's RGB frequency waveform with loudness (LUFS), looping, zoom, and timestamped notes. For other types, a plain list of audit notes.
+- 5 Tighten up: written notes for mixdown, design redirection or code changes.
+- 6 Release and reflect: upload the final version and toggle between draft and final (music is level-matched, so you hear the difference in sound, not volume), then write what you learned.
+- Export a whole journal as one `.journal` file and import it again, so clearing browser data isn't a disaster. Importing always adds a copy.
+
+Still here from Stem Notes: share links and `.stemnotes` files for audit notes, DAW marker files, live links, and the Stem Notes Inbox plugin.
+
+Audio audit shortcuts (click the audit first so it has the keyboard): `Space` play/pause · `C` add note · `←/→` 5 s · `Shift+←/→` 1 s · `L` loop the selection · `=`/`-` zoom · `Ctrl`+scroll zoom at the pointer · `Shift`+scroll move along · `Home` back to start · `Esc` clear selection
+
+Stem lanes, per-stem mute and solo, and folder import were removed. Older multi-stem sessions still open and play as the summed mix.
 
 ## How it works
 
@@ -69,9 +71,9 @@ Each open session checks for changes every 5 seconds while the page is visible (
 
 The same steps are written down as test vectors (`tests/fixtures/live-vectors.json`) and cross-checked against Node's own HKDF, so the C++ plugin can prove it agrees byte for byte.
 
-### Notes on the right lane
+### Where things are stored
 
-A note goes on the lane where you started dragging, or the lane you last clicked, or the whole mix. Change it any time with the chip next to the note. "Solo on jump" solos a stem note's stem when you click its time. Sessions from the single-track version are upgraded in place to one-stem sessions, with their notes kept.
+Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a music draft is also saved as a one-file audio session (`projects`, `audio`) that the audit opens. Everything stays in the browser, so it is per device and per browser: use Export journal for backups. Sessions from earlier versions upgrade in place and keep their notes.
 
 ## Stack
 
@@ -113,11 +115,18 @@ src/
   app/api/live/[room]/     The live link API route
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
-  lib/db.ts                IndexedDB v2: projects (stems, mix, notes) and per-stem audio, v1 migration
-  components/Timeline.tsx  Shared timeline: mix lane, stem lanes and headers, one playhead, selection, markers
-  components/Editor.tsx    Session header, transport, notes list and filter, shortcuts
+  lib/db.ts                IndexedDB v3: projects, audio, journals, files; v1 migration
+  lib/journal.ts           Pure: the journal model, stages, project types, safe links
+  lib/journalDb.ts         Journal and file storage
+  lib/journalFile.ts       Pure: the .journal backup container
+  lib/journalBackup.ts     Export and import a journal
+  lib/draft.ts             Add or remove a draft (music becomes an audio session)
+  lib/session.ts           Open a saved audio session into the player
+  components/journal/      The journal page: one component per stage, plus the stage rail
+  components/Timeline.tsx  The timeline: waveform, one playhead, selection, markers
+  components/Editor.tsx    Audit player: transport, notes list, shortcuts (also the old session view)
   components/ShareMenu.tsx Share & export panel
-  app/page.tsx             Start screen (drop zone, import progress, recent sessions)
+  app/page.tsx             Start screen: journals, plus the older audio-notes flow (drop zone, recent sessions)
 tests/*.test.ts            Unit tests
 tests/e2e/                 Playwright browser tests (one runs two browsers on one live link)
 ```
@@ -132,6 +141,7 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 4. ~~Listening tools: loop a selection, zoom and scroll, reference track A/B at matched loudness, note search~~
 5. ~~Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead~~
 6. ~~Live links, in the web app and the plugin~~
-7. Later: PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
+7. ~~Creative process journal: one page per project, six stages, browser-saved, export and import~~
+8. Later: a software audit, PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
 
 The plugin, [Stem Notes Inbox](https://github.com/tylermljones/stem-notes-inbox), is a Windows VST3: [download the latest](https://github.com/tylermljones/stem-notes-inbox/releases/latest/download/Stem-Notes-Inbox-Windows.zip).

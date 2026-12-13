@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Stem Notes — jnsy",
-  description: "Leave timestamped notes on mixes, so feedback lands at the exact second it's about.",
+  title: "Creative journal, jnsy",
+  description: "Take a creative project from brief to release on one page. Saved in your browser, no account.",
 };
 
 export const viewport: Viewport = {
