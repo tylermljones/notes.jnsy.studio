@@ -7,7 +7,6 @@ import { deleteProject, listProjects, requestPersistence, saveProject, type Proj
 import { Engine, formatTime } from "@/lib/engine";
 import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
 import { importStems, type ImportProgress } from "@/lib/importStems";
-import { MAX_STEMS } from "@/lib/stems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
@@ -35,7 +34,6 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const folderRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLInputElement>(null);
   // Notes from a share link or a .stemnotes file, waiting for their audio.
   // `live` is the key when they came from a live link: the session then joins it.
@@ -114,26 +112,19 @@ export default function Home() {
     };
   }, [refresh]);
 
-  // React doesn't know the non-standard `webkitdirectory` attribute, so set it directly.
-  useEffect(() => {
-    folderRef.current?.setAttribute("webkitdirectory", "");
-  }, []);
-
-  const startImport = async ({ files, folderName }: Gathered) => {
+  const startImport = async (gathered: Gathered) => {
     setError(null);
+    // One audio file per session now. Anything extra is left out, and we say so.
+    const files = gathered.files.slice(0, 1);
+    const extra = gathered.files.length - files.length;
     if (!files.length) {
       setError("No audio files found. Stem Notes reads WAV, AIFF, FLAC, MP3, M4A, OGG and Opus.");
       return;
     }
-    if (files.length > MAX_STEMS) {
-      setError(`Found ${files.length} audio files. A session can have up to ${MAX_STEMS} stems, so nothing was imported.`);
-      return;
-    }
-    const projectName =
-      folderName ?? (files.length === 1 ? files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() : "new session");
+    const projectName = files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "new session";
     const abort = new AbortController();
     abortRef.current = abort;
-    const label = files.length === 1 ? `Importing ${files[0].name}` : `Importing ${files.length} stems`;
+    const label = `Importing ${files[0].name}`;
     setView({ kind: "busy", label, progress: null });
     try {
       const result = await importStems(files, {
@@ -144,8 +135,7 @@ export default function Home() {
       });
       if (abort.signal.aborted) throw new CancelledError();
       const warnings: string[] = [];
-      if (result.shortStems.length)
-        warnings.push(`These stems are shorter than the rest, so check they were bounced from the same start: ${result.shortStems.join(", ")}.`);
+      if (extra > 0) warnings.push(`You added ${extra + 1} audio files. Stem Notes works on one file at a time, so only ${files[0].name} was opened.`);
       const { project } = result;
       if (result.memoryWarning) warnings.push(result.memoryWarning);
       const merged = takePending(project);
@@ -253,13 +243,10 @@ export default function Home() {
       ) : (
         <div className="drop-wrap">
           <button type="button" className={`drop${dragging ? " over" : ""}`} onClick={() => fileRef.current?.click()}>
-            <span className="drop-title">Drop a mix or a folder of stems here</span>
-            <span className="muted">or click to choose files · WAV, AIFF, FLAC, MP3 · up to {MAX_STEMS} stems</span>
+            <span className="drop-title">Drop an audio file here</span>
+            <span className="muted">or click to choose a file · WAV, AIFF, FLAC, MP3</span>
           </button>
           <span className="drop-links">
-            <button type="button" className="link" onClick={() => folderRef.current?.click()}>
-              Choose a folder
-            </button>
             <button type="button" className="link" onClick={() => notesRef.current?.click()}>
               Open a .stemnotes file
             </button>
@@ -273,19 +260,8 @@ export default function Home() {
         ref={fileRef}
         type="file"
         accept={ACCEPT}
-        multiple
         hidden
         data-testid="file-input"
-        onChange={(e) => {
-          const g = e.target.files ? gatherPicked(e.target.files) : null;
-          e.target.value = "";
-          if (g) void startImport({ ...g, folderName: null });
-        }}
-      />
-      <input
-        ref={folderRef}
-        type="file"
-        hidden
         onChange={(e) => {
           const g = e.target.files ? gatherPicked(e.target.files) : null;
           e.target.value = "";

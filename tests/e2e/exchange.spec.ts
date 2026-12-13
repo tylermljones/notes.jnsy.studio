@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { dropFiles, STEMS, watchErrors } from "./helpers";
+import { dropFiles, SONG, watchErrors } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));
@@ -17,11 +17,11 @@ async function openShare(page: Page) {
 test("send notes by link, reply with a file, export markers", async ({ page, browser }) => {
   const errors = watchErrors(page);
 
-  // Person A: import stems and leave two notes, one on hats and one on the mix.
+  // Person A: import a file and leave two notes, one on a range and one at a point.
   await page.goto("/");
-  await dropFiles(page, STEMS);
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
-  const hats = (await page.locator('.tl-stem[data-stem="hats"] .wave-area').boundingBox())!;
+  await dropFiles(page, [SONG]);
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
+  const hats = (await page.locator('.wave-area[data-lane="mix"]').boundingBox())!;
   await page.mouse.move(hats.x + hats.width * 0.2, hats.y + hats.height / 2);
   await page.mouse.down();
   await page.mouse.move(hats.x + hats.width * 0.4, hats.y + hats.height / 2, { steps: 8 });
@@ -37,43 +37,41 @@ test("send notes by link, reply with a file, export markers", async ({ page, bro
   await noteBoxes(page).nth(1).fill("ending's a bit abrupt");
   await page.keyboard.press("Escape");
 
-  // Typing a tempo mustn't trigger shortcuts ("0" would unmute and unsolo everything).
-  await page.getByRole("button", { name: "Solo bass" }).click();
+  // Typing a tempo mustn't trigger shortcuts (typing "c" or a space would add notes or play).
   const share = await openShare(page);
   await share.getByLabel("Project tempo in BPM").fill("100");
-  await expect(page.getByRole("button", { name: "Solo bass" })).toHaveAttribute("aria-pressed", "true");
+  await expect(noteBoxes(page)).toHaveCount(2);
 
   // Markers: a real MIDI file.
   const [mid] = await Promise.all([page.waitForEvent("download"), share.getByRole("button", { name: "Download markers .mid" }).click()]);
-  expect(mid.suggestedFilename()).toBe("new session markers.mid");
+  expect(mid.suggestedFilename()).toBe("Song markers.mid");
   const midBytes = await readFile((await mid.path())!);
   expect(midBytes.subarray(0, 4).toString()).toBe("MThd");
-  expect(midBytes.includes(Buffer.from("1 hats: hats too bright here"))).toBe(true);
+  expect(midBytes.includes(Buffer.from("1 mix: hats too bright here"))).toBe(true);
 
   // The share link.
   await share.getByRole("button", { name: "Copy link" }).click();
   const link = await share.getByLabel("Share link").inputValue();
   expect(link).toMatch(/#notes=[\w-]+$/);
 
-  // Person B, in a fresh browser with nothing saved, opens the link and drops the same stems.
+  // Person B, in a fresh browser with nothing saved, opens the link and drops the same file.
   const other = await browser.newContext();
   const pageB = await other.newPage();
   const errorsB = watchErrors(pageB);
   await pageB.goto(link);
-  await expect(pageB.getByRole("region", { name: "Notes waiting for audio" })).toContainText("2 notes for new session");
-  await dropFiles(pageB, STEMS);
-  await expect(pageB.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
+  await expect(pageB.getByRole("region", { name: "Notes waiting for audio" })).toContainText("2 notes for Song");
+  await dropFiles(pageB, [SONG]);
+  await expect(pageB.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(pageB.getByRole("status").first()).toContainText("Added 2 notes from the link.");
   await expect(noteBoxes(pageB)).toHaveCount(2);
   await expect(noteBoxes(pageB).first()).toHaveValue("hats too bright here");
-  await expect(pageB.locator(".note-stem option:checked")).toHaveText(["hats", "mix"]);
   expect(new URL(pageB.url()).hash).toBe("");
 
   // B ticks the hats note off and sends back a .stemnotes file.
   await pageB.getByRole("checkbox", { name: "Done", exact: true }).first().check();
   const shareB = await openShare(pageB);
   const [reply] = await Promise.all([pageB.waitForEvent("download"), shareB.getByRole("button", { name: "Download .stemnotes" }).click()]);
-  expect(reply.suggestedFilename()).toBe("new session.stemnotes");
+  expect(reply.suggestedFilename()).toBe("Song.stemnotes");
   // Read it now: downloads are deleted when their browser closes.
   const replyBytes = await readFile((await reply.path())!);
   expect(errorsB).toEqual([]);
@@ -98,8 +96,8 @@ test("send notes by link, reply with a file, export markers", async ({ page, bro
 test("a notes file on the start screen offers the matching saved session", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await dropFiles(page, STEMS);
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
+  await dropFiles(page, [SONG]);
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("c");
   await noteBoxes(page).first().fill("from me");
   await page.keyboard.press("Escape");
@@ -113,9 +111,9 @@ test("a notes file on the start screen offers the matching saved session", async
   await page.getByRole("button", { name: "← Library" }).click();
   await page.getByTestId("start-notes-input").setInputFiles({ name: "theirs.stemnotes", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
   const pending = page.getByRole("region", { name: "Notes waiting for audio" });
-  await expect(pending).toContainText("2 notes for new session");
-  await pending.getByRole("button", { name: "Open in “new session”" }).click();
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
+  await expect(pending).toContainText("2 notes for Song");
+  await pending.getByRole("button", { name: "Open in “Song”" }).click();
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("status").first()).toContainText("Added 1 note from theirs.stemnotes.");
   await expect(noteBoxes(page)).toHaveCount(2);
   expect(errors).toEqual([]);

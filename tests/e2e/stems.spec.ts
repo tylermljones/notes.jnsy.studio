@@ -11,87 +11,27 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));
 });
 
-test("import stems, play in sync, mute/solo, stem notes, collapse", async ({ page }) => {
+test("dropping several files opens the first as one mix lane", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
+  // Old multi-stem sessions already saved in a browser still open, but there is no way to make new ones.
+  // Seed one by dropping the stems through the app's own import, which now keeps one file.
   await dropFiles(page, STEMS);
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".warning")).toContainText("only");
+  await expect(page.locator(".tl-stem")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Mute|Solo) / })).toHaveCount(0);
 
-  const lanes = page.locator(".tl-stem");
-  await expect(lanes).toHaveCount(4, { timeout: 30_000 });
-  // Track numbers aren't on every file, so lanes go by kind: drums (hats, kick), bass, synth.
-  await expect(page.locator(".tl-stem .stem-name")).toHaveText(["hats", "kick", "bass", "pad"]);
-  const kinds = { hats: "drums", kick: "drums", bass: "bass", pad: "synth" };
-  for (const [name, kind] of Object.entries(kinds)) await expect(page.getByLabel(`Kind of ${name}`)).toHaveValue(kind);
-
-  // The mono-in-stereo bass was stored as one channel.
-  const channels = await page.evaluate(
-    () =>
-      new Promise<Record<string, number>>((resolve, reject) => {
-        const req = indexedDB.open("stem-notes");
-        req.onerror = () => reject(req.error);
-        req.onsuccess = () => {
-          const all = req.result.transaction("projects").objectStore("projects").getAll();
-          all.onsuccess = () => {
-            const p = all.result[0];
-            resolve(Object.fromEntries(p.stems.map((s: { name: string; channels: number }) => [s.name, s.channels])));
-            req.result.close();
-          };
-        };
-      }),
-  );
-  expect(channels).toEqual({ hats: 2, kick: 2, bass: 1, pad: 2 });
-
-  // Every stem starts on the same `when`.
+  // Play and pause work, and a note can be dropped with C.
   await page.getByRole("button", { name: "Play" }).click();
-  await expect.poll(async () => (await startTimes(page)).length).toBe(4);
-  const first = await startTimes(page);
-  expect(new Set(first).size).toBe(1);
-
-  // Pause, seek, play again: still locked, on a new `when`.
+  await expect.poll(async () => (await startTimes(page)).length).toBe(1);
   await page.getByRole("button", { name: "Pause" }).click();
-  const mixArea = page.locator('.wave-area[data-lane="mix"]');
-  const box = (await mixArea.boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
-  await page.getByRole("button", { name: "Play" }).click();
-  await expect.poll(async () => (await startTimes(page))[0]).not.toBe(first[0]);
-  const second = await startTimes(page);
-  expect(second).toHaveLength(4);
-  expect(new Set(second).size).toBe(1);
-  await page.getByRole("button", { name: "Pause" }).click();
-
-  // Solo bass, then Shift+S clears every solo.
-  await page.getByRole("button", { name: "Solo bass" }).click();
-  await expect(page.getByRole("button", { name: "Solo bass" })).toHaveAttribute("aria-pressed", "true");
-  for (const n of ["hats", "kick", "pad"]) await expect(page.getByRole("button", { name: `Solo ${n}` })).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator('.tl-stem[data-stem="kick"] .wave-area')).toHaveClass(/inaudible/);
-  await page.keyboard.press("Shift+S");
-  for (const n of ["hats", "kick", "bass", "pad"]) await expect(page.getByRole("button", { name: `Solo ${n}` })).toHaveAttribute("aria-pressed", "false");
-
-  // Drag across the hats lane, add a note: it belongs to hats.
-  const hats = (await page.locator('.tl-stem[data-stem="hats"] .wave-area').boundingBox())!;
-  await page.mouse.move(hats.x + hats.width * 0.2, hats.y + hats.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(hats.x + hats.width * 0.3, hats.y + hats.height / 2, { steps: 5 });
-  await page.mouse.move(hats.x + hats.width * 0.4, hats.y + hats.height / 2, { steps: 5 });
-  await page.mouse.up();
   await page.keyboard.press("c");
-  const chip = page.locator(".note-stem").first();
-  await expect(chip.locator("option:checked")).toHaveText("hats");
-  await page.getByLabel("Note", { exact: true }).fill("hats too bright here");
+  await page.getByLabel("Note", { exact: true }).fill("kick too loud");
   await page.waitForTimeout(800); // debounced save
-
-  // Reload and reopen: the note persisted on hats.
   await page.reload();
   await page.locator(".recent-open").first().click();
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
-  await expect(page.locator(".note-stem").first().locator("option:checked")).toHaveText("hats");
-  await expect(page.getByLabel("Note", { exact: true })).toHaveValue("hats too bright here");
-
-  // Collapse the stems: the mix lane still shows the hats note's tick.
-  await page.getByRole("button", { name: "collapse stems" }).click();
-  await expect(page.locator(".tl-stem")).toHaveCount(0);
-  await expect(page.locator('.mix-tick[data-stem-name="hats"]')).toBeVisible();
-
+  await expect(page.getByLabel("Note", { exact: true })).toHaveValue("kick too loud", { timeout: 30_000 });
   expect(errors).toEqual([]);
 });
 
@@ -145,10 +85,8 @@ test("a Phase 1 (v1) project opens as a one-stem project with its notes", async 
   await page.goto("/");
   await expect(page.locator(".recent-open")).toContainText("1 stem");
   await page.locator(".recent-open").first().click();
-  await expect(page.locator(".tl-stem")).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.locator(".tl-stem .stem-name")).toHaveText("mix");
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel("Note", { exact: true }).nth(0)).toHaveValue("first thought");
   await expect(page.getByLabel("Note", { exact: true }).nth(1)).toHaveValue("second thought");
-  await expect(page.locator(".note-stem option:checked")).toHaveText(["mix", "mix"]);
   expect(errors).toEqual([]);
 });

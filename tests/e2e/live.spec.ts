@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { dropFiles, STEMS, watchErrors } from "./helpers";
+import { dropFiles, SONG, watchErrors } from "./helpers";
 
 // Poll every half second so changes show up quickly.
 const fast = (page: Page) => page.addInitScript(() => localStorage.setItem("stemNotes.livePollMs", "500"));
@@ -20,11 +20,11 @@ test("live link: two people stay in step, and the server only sees ciphertext", 
     if (r.url().includes("/api/live/") && r.method() === "PUT") sent.push(r.postData() ?? "");
   });
 
-  // A imports stems, leaves a note on the hats, and starts a live link.
+  // A imports a file, leaves a note, and starts a live link.
   await page.goto("/");
-  await dropFiles(page, STEMS);
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
-  await page.locator('.tl-stem[data-stem="hats"] .wave-area').click();
+  await dropFiles(page, [SONG]);
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.wave-area[data-lane="mix"]').click();
   await page.keyboard.press("c");
   await noteBoxes(page).first().fill("hats too bright here");
   await page.keyboard.press("Escape");
@@ -35,32 +35,32 @@ test("live link: two people stay in step, and the server only sees ciphertext", 
   await expect(page.getByTestId("live-status")).toHaveText("Live · synced");
   await page.keyboard.press("Escape");
 
-  // B opens the link in a fresh browser and drops the same stems.
+  // B opens the link in a fresh browser and drops the same file.
   const other = await browser.newContext();
   const pageB = await other.newPage();
   const errorsB = watchErrors(pageB);
   await fast(pageB);
   await pageB.goto(link);
-  await expect(pageB.getByRole("region", { name: "Notes waiting for audio" })).toContainText("1 note for new session");
-  await dropFiles(pageB, STEMS);
-  await expect(pageB.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
+  await expect(pageB.getByRole("region", { name: "Notes waiting for audio" })).toContainText("1 note for Song");
+  await dropFiles(pageB, [SONG]);
+  await expect(pageB.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(pageB.locator(".warning")).toContainText("Joined the live link (1 note)");
   await expect(noteBoxes(pageB)).toHaveCount(1);
   await expect(noteBoxes(pageB).first()).toHaveValue("hats too bright here");
-  await expect(pageB.locator(".note-stem option:checked")).toHaveText(["hats"]);
   await expect(pageB.getByTestId("live-status")).toHaveText("Live · synced");
   expect(new URL(pageB.url()).hash).toBe("");
 
   // B ticks it off and adds a note on the bass: A sees both.
   await pageB.getByRole("checkbox", { name: "Done", exact: true }).first().check();
-  await pageB.locator('.tl-stem[data-stem="bass"] .wave-area').click();
+  // Click late in the track so B's note sorts after A's, which sits in the middle.
+  const lane = (await pageB.locator('.wave-area[data-lane="mix"]').boundingBox())!;
+  await pageB.mouse.click(lane.x + lane.width * 0.9, lane.y + lane.height / 2);
   await pageB.keyboard.press("c");
   await noteBoxes(pageB).nth(1).fill("bass fixed?");
   await pageB.keyboard.press("Escape");
   await expect(noteBoxes(page)).toHaveCount(2, { timeout: 10_000 });
   await expect(page.getByRole("checkbox", { name: "Done", exact: true }).first()).toBeChecked();
   await expect(noteBoxes(page).nth(1)).toHaveValue("bass fixed?");
-  await expect(page.locator(".note-stem option:checked")).toHaveText(["hats", "bass"]);
 
   // A edits B's note and deletes the first one: B sees that.
   await noteBoxes(page).nth(1).fill("bass fixed, thanks");
@@ -70,7 +70,7 @@ test("live link: two people stay in step, and the server only sees ciphertext", 
 
   // Both reload: the sessions remember the link and stay in step.
   await pageB.reload();
-  await pageB.getByRole("button", { name: /new session/ }).first().click();
+  await pageB.getByRole("button", { name: /song/i }).first().click();
   await expect(pageB.getByTestId("live-status")).toHaveText("Live · synced", { timeout: 30_000 });
   await noteBoxes(pageB).first().fill("bass sorted");
   await expect(noteBoxes(page).first()).toHaveValue("bass sorted", { timeout: 10_000 });

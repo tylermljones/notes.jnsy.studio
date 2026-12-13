@@ -102,8 +102,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* Every row reserves the same scrollbar space, so the wave columns line up when the stems scroll. */
 .tl-row { display: grid; grid-template-columns: 150px 1fr; overflow-y: hidden; scrollbar-gutter: stable; scrollbar-width: thin; border-left: 2px solid transparent; }
 .tl-row.focused { border-left-color: rgba(194,162,114,.7); }
-.tl-stems { overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgba(230,224,214,.2) transparent; border-top: 1px solid rgba(230,224,214,.1); }
-.tl-stems .tl-row { overflow: visible; scrollbar-gutter: auto; border-bottom: 1px solid rgba(230,224,214,.06); }
 .tl-overlay { position: absolute; bottom: 0; pointer-events: none; }
 .wave-gutter { position: relative; }
 .wave-tick { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11px; color: rgba(230,224,214,.45); font-variant-numeric: tabular-nums; }
@@ -128,22 +126,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .wave-note.active .wave-note-tab { background: #c2a272; }
 .wave-note.in-lane .wave-note-tab { top: 0; height: 14px; line-height: 14px; font-size: 10px; min-width: 14px; padding: 0 3px; }
 
-/* Stem lane header */
-.stem-head { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 10px 0 6px; min-width: 0; font-size: 11px; }
-.stem-head-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.kind-chip { appearance: none; border: 0; border-radius: 2px; padding: 0 5px; font-size: 10px; line-height: 16px; height: 16px; color: #f4efe7; cursor: pointer; flex: none; }
-.kind-chip option { background: #16140f; color: #e6e0d6; }
-.stem-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6e0d6; cursor: text; }
-.stem-name-input { min-width: 0; width: 100%; background: transparent; border: 0; border-bottom: 1px solid rgba(230,224,214,.4); color: #e6e0d6; padding: 0; font-size: 11px; outline: none; }
-.ms { width: 20px; height: 18px; padding: 0; border: 1px solid rgba(230,224,214,.25); border-radius: 2px; background: transparent; color: rgba(230,224,214,.7); font-size: 10px; cursor: pointer; flex: none; }
-.ms:hover { border-color: rgba(230,224,214,.55); }
-.ms.mute[aria-pressed="true"] { background: #d08a3c; border-color: #d08a3c; color: #16140f; }
-.ms.solo[aria-pressed="true"] { background: #c2a272; border-color: #c2a272; color: #16140f; }
-.vol { -webkit-appearance: none; appearance: none; width: 100%; min-width: 40px; height: 18px; background: transparent; cursor: pointer; }
-.vol::-webkit-slider-runnable-track { height: 2px; background: rgba(230,224,214,.2); }
-.vol::-moz-range-track { height: 2px; background: rgba(230,224,214,.2); }
-.vol::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 12px; margin-top: -5px; background: #e6e0d6; border: 0; border-radius: 1px; }
-.vol::-moz-range-thumb { width: 6px; height: 12px; background: #e6e0d6; border: 0; border-radius: 1px; }
 .wave-ruler { position: relative; height: 22px; margin-top: 8px; }
 .wave-ruler span { position: absolute; transform: translateX(-50%); font-size: 11px; color: rgba(230,224,214,.45); }
 .wave-ruler span.edge { transform: none; }
@@ -160,7 +142,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 .notes-head { display: flex; gap: 24px; align-items: baseline; border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
 .notes-head h2 { flex: 1; }
-.solo-jump { font-size: 12px; }
 .note-filter { padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 12px; }
 .note-filter .sep { color: var(--text-3); }
 .note-filter .link[aria-pressed="true"] { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }

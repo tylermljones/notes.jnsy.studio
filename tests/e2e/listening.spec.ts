@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { dropFiles, sin, STEMS, watchErrors, wav } from "./helpers";
+import { dropFiles, sin, SONG, watchErrors, wav } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));
@@ -16,11 +16,11 @@ const engineState = (page: Page) =>
 const windowShown = (page: Page) =>
   page.locator(".tl-overview-window").evaluate((el) => ({ left: parseFloat((el as HTMLElement).style.left) / 100, width: parseFloat((el as HTMLElement).style.width) / 100 }));
 
-test("loop a selection: playback wraps inside it and stems stay locked", async ({ page }) => {
+test("loop a selection: playback wraps inside it", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await dropFiles(page, STEMS);
-  await expect(page.locator(".tl-stem")).toHaveCount(4, { timeout: 30_000 });
+  await dropFiles(page, [SONG]);
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
 
   // Nothing selected: the loop button has nothing to loop.
   await expect(page.getByRole("button", { name: /^Loop/ })).toBeDisabled();
@@ -59,7 +59,7 @@ test("zoom and scroll, reference A/B, note search", async ({ page }) => {
   await page.goto("/");
   // One 20 s mix, so there's room to zoom.
   await dropFiles(page, [{ name: "Long Mix.wav", data: wav(20, [sin(220, 0.2), sin(220, 0.2)]) }]);
-  await expect(page.locator(".tl-stem")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".tl-overview")).toHaveCount(0);
 
   // = zooms in around the playhead (at 0): half the track shows, from the start.
