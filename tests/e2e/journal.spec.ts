@@ -98,3 +98,48 @@ test("mood board refuses unsafe links and non-images", async ({ page }) => {
   await expect(taste.getByRole("alert")).toContainText("Only images and links");
   await expect(taste.locator(".taste-card")).toHaveCount(0);
 });
+
+test("assets list keeps the reason for each item", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Assets", "Visual");
+  const assets = page.locator("#stage-assets");
+
+  await assets.getByRole("button", { name: "Add asset" }).click();
+  await assets.getByLabel("Asset name").first().fill("Hero photo");
+  await assets.getByLabel("Why it's here").first().fill("Sets the mood on the first screen");
+  await assets.getByRole("button", { name: "Add asset" }).click();
+  await assets.getByLabel("Asset name").nth(1).fill("Logo");
+  // No reason yet: a gentle hint, not an error.
+  await expect(assets.getByText("Say why this earns its place")).toHaveCount(1);
+
+  await assets.getByTestId("asset-file-input").first().setInputFiles({ name: "hero.png", mimeType: "image/png", buffer: PNG });
+  await expect(assets.getByText("hero.png")).toBeVisible();
+
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-assets").getByLabel("Asset name").first()).toHaveValue("Hero photo");
+  await expect(page.locator("#stage-assets").getByLabel("Why it's here").first()).toHaveValue("Sets the mood on the first screen");
+  await expect(page.locator("#stage-assets").getByText("hero.png")).toBeVisible();
+
+  const filesCount = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const req = indexedDB.open("stem-notes");
+          req.onsuccess = () => {
+            const c = req.result.transaction("files").objectStore("files").count();
+            c.onsuccess = () => {
+              resolve(c.result);
+              req.result.close();
+            };
+          };
+        }),
+    );
+  expect(await filesCount()).toBe(1);
+  await page.locator("#stage-assets").getByRole("button", { name: "Delete Hero photo" }).click();
+  await expect(page.locator("#stage-assets").getByLabel("Asset name")).toHaveCount(1);
+  expect(await filesCount()).toBe(0);
+  expect(errors).toEqual([]);
+});

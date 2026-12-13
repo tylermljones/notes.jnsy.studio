@@ -32,7 +32,7 @@ export type TasteItem = {
   createdAt: number;
 };
 
-export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; createdAt: number };
+export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; fileName?: string; createdAt: number };
 
 export type AuditNote = { id: string; text: string; resolved: boolean; createdAt: number };
 

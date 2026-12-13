@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
+import { AssetsStage } from "./AssetsStage";
 import { BriefStage } from "./BriefStage";
 import { StageRail } from "./StageRail";
 import { TasteStage } from "./TasteStage";
@@ -26,7 +27,7 @@ export function JournalView({ id, onClose }: { id: string; engine: Engine; onClo
   const sections: Record<StageId, ReactNode> = {
     brief: <BriefStage journal={journal} update={update} />,
     taste: <TasteStage journal={journal} update={update} />,
-    assets: <p className="muted">Asset list is coming next.</p>,
+    assets: <AssetsStage journal={journal} update={update} />,
     draft: <p className="muted">Draft upload is coming next.</p>,
     audit: <p className="muted">Audit is coming next.</p>,
     tighten: <TightenStage journal={journal} update={update} />,
