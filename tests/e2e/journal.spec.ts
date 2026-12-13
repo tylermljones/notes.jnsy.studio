@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { watchErrors } from "./helpers";
+import { SONG, watchErrors, wav, sin } from "./helpers";
 
 export async function newJournal(page: Page, name: string, type: "Music" | "Software" | "Visual" | "Something else" = "Music") {
   await page.getByRole("button", { name: "New journal" }).click();
@@ -142,4 +142,47 @@ test("assets list keeps the reason for each item", async ({ page }) => {
   await expect(page.locator("#stage-assets").getByLabel("Asset name")).toHaveCount(1);
   expect(await filesCount()).toBe(0);
   expect(errors).toEqual([]);
+});
+
+const SECOND_SONG = { name: "Take two.wav", data: wav(2, [sin(440, 0.3), sin(440, 0.3)]) };
+
+test("music draft takes one audio file and refuses other files", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Song", "Music");
+  const draft = page.locator("#stage-draft");
+
+  await draft.getByTestId("draft-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
+  await expect(draft.getByRole("alert")).toContainText("audio");
+  await expect(draft.getByText("Song.wav")).toHaveCount(0);
+
+  await draft.getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  await expect(draft.getByText("Song.wav")).toBeVisible({ timeout: 30_000 });
+
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-draft").getByText("Song.wav")).toBeVisible();
+
+  // Replace: say no and nothing changes, say yes and the new file shows.
+  page.once("dialog", (d) => void d.dismiss());
+  await page.locator("#stage-draft").getByRole("button", { name: "Replace" }).click();
+  await expect(page.locator("#stage-draft").getByText("Song.wav")).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await page.locator("#stage-draft").getByRole("button", { name: "Replace" }).click();
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SECOND_SONG.name, mimeType: "audio/wav", buffer: SECOND_SONG.data });
+  await expect(page.locator("#stage-draft").getByText("Take two.wav")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#stage-draft").getByText("Song.wav")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a software draft takes any file", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "App", "Software");
+  const draft = page.locator("#stage-draft");
+  await draft.getByTestId("draft-file-input").setInputFiles({ name: "build.zip", mimeType: "application/zip", buffer: Buffer.from("zip") });
+  await expect(draft.getByText("build.zip")).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await draft.getByRole("button", { name: "Remove" }).click();
+  await expect(draft.getByText("build.zip")).toHaveCount(0);
 });

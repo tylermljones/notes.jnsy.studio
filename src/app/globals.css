@@ -278,3 +278,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .asset-why { grid-column: 1 / -1; }
 .asset-file { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
 .attach { cursor: pointer; }
+.file-card { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 2px; background: var(--panel); }
+.file-card > div:first-child { display: flex; flex-direction: column; min-width: 0; }
+.file-name { overflow-wrap: anywhere; }
+.drop.small { height: 120px; }
+.drop-note { display: flex; justify-content: space-between; align-items: center; }

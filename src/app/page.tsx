@@ -13,6 +13,7 @@ import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotes
 import { mergeSummary } from "@/components/ShareMenu";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
+import { formatBytes } from "@/lib/format";
 import { openAudioSession } from "@/lib/session";
 import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT } from "@/lib/plugin";
 
@@ -25,9 +26,6 @@ type View =
   | { kind: "journal"; id: string };
 
 const ACCEPT = "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus";
-
-const formatSize = (bytes: number) =>
-  bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 export default function Home() {
   const engineRef = useRef<Engine | null>(null);
@@ -311,7 +309,7 @@ export default function Home() {
                 <button type="button" className="recent-open" onClick={() => void openProject(p.id)} disabled={busy}>
                   <span className="recent-name">{p.name}</span>
                   <span className="muted">
-                    {formatSize(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
+                    {formatBytes(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
                     {p.noteCount === 1 ? "note" : "notes"} · {new Date(p.updatedAt).toLocaleDateString()}
                   </span>
                 </button>

@@ -5,13 +5,14 @@ import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
 import { BriefStage } from "./BriefStage";
+import { DraftStage } from "./DraftStage";
 import { StageRail } from "./StageRail";
 import { TasteStage } from "./TasteStage";
 import { TightenStage } from "./TightenStage";
 import { useJournal } from "./useJournal";
 
 /** One journal as one long page: every stage is a section, in order, so the whole project is visible together. */
-export function JournalView({ id, onClose }: { id: string; engine: Engine; onClose: () => void }) {
+export function JournalView({ id, engine, onClose }: { id: string; engine: Engine; onClose: () => void }) {
   const { journal, update, saveError, missing, flush } = useJournal(id);
 
   if (missing) {
@@ -28,7 +29,7 @@ export function JournalView({ id, onClose }: { id: string; engine: Engine; onClo
     brief: <BriefStage journal={journal} update={update} />,
     taste: <TasteStage journal={journal} update={update} />,
     assets: <AssetsStage journal={journal} update={update} />,
-    draft: <p className="muted">Draft upload is coming next.</p>,
+    draft: <DraftStage journal={journal} update={update} engine={engine} />,
     audit: <p className="muted">Audit is coming next.</p>,
     tighten: <TightenStage journal={journal} update={update} />,
     release: <p className="muted">Release is coming next.</p>,
