@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { newJournal as newJournalFor } from "../../src/lib/journal";
+import { packJournal } from "../../src/lib/journalFile";
 import { SONG, watchErrors, wav, sin } from "./helpers";
 
 export async function newJournal(page: Page, name: string, type: "Music" | "Software" | "Visual" | "Something else" = "Music") {
@@ -372,4 +374,25 @@ test("if the browser clears the draft's audio, the rest of the journal still ope
   await expect(page.getByLabel("The idea")).toHaveValue("still here");
   await expect(page.locator("#stage-audit")).toContainText("cleared this draft", { timeout: 30_000 });
   await expect(page.locator("#stage-draft").getByText("Song.wav")).toBeVisible();
+});
+
+test("switching a software journal with a non-audio draft to music doesn't hang the audit", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Switch", "Software");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: "build.zip", mimeType: "application/zip", buffer: Buffer.from("zip") });
+  await expect(page.locator("#stage-draft").getByText("build.zip")).toBeVisible();
+  await page.getByRole("radio", { name: /^Music/ }).check();
+  await expect(page.locator("#stage-audit")).toContainText("isn't audio");
+  await expect(page.locator("#stage-audit")).not.toContainText("Opening the draft");
+});
+
+test("a backup with a javascript: link never renders it as a link", async ({ page }) => {
+  const j = newJournalFor("Hostile", "visual");
+  j.taste = [{ id: "t1", kind: "link", title: "click me", note: "", url: "javascript:alert(1)", createdAt: 1 }];
+  const bytes = Buffer.from(await packJournal(j, new Map(), null).arrayBuffer());
+  await page.goto("/");
+  await page.getByTestId("journal-import-input").setInputFiles({ name: "h.journal", mimeType: "application/octet-stream", buffer: bytes });
+  await page.locator(".journal-open", { hasText: "Hostile" }).click();
+  await expect(page.locator("#stage-taste").getByText("click me")).toBeVisible();
+  await expect(page.locator('#stage-taste a[href^="javascript"]')).toHaveCount(0);
 });

@@ -159,10 +159,13 @@ export function TasteStage({ journal, update }: StageProps) {
                 ) : (
                   <div className="taste-missing muted">Image missing</div>
                 )
+              ) : safeUrl(t.url ?? "") ? (
+                <a href={safeUrl(t.url ?? "")!} target="_blank" rel="noopener noreferrer">{t.title}</a>
               ) : (
-                <a href={t.url} target="_blank" rel="noopener noreferrer">{t.title}</a>
+                // A link from an imported backup that isn't a web address: show the words, never make it clickable.
+                <span>{t.title}</span>
               )}
-              {t.kind === "link" && <span className="muted taste-host">{hostOf(t.url ?? "")}</span>}
+              {t.kind === "link" && safeUrl(t.url ?? "") && <span className="muted taste-host">{hostOf(t.url ?? "")}</span>}
               <input
                 className="taste-note"
                 value={t.note}

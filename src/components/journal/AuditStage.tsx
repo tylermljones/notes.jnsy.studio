@@ -10,6 +10,8 @@ import type { StageProps } from "./stage";
 export function AuditStage({ journal, update, engine, session }: StageProps & { engine: Engine; session: AudioSession }) {
   if (toolsFor(journal.type).waveformAudit) {
     if (!journal.draft) return <p className="muted">Add a draft in step 3 to listen and pin notes to it.</p>;
+    if (!journal.draft.sessionId)
+      return <p className="muted">This draft isn&apos;t audio, so there is nothing to listen to. Replace it in step 3 with an audio file.</p>;
     if (session.status === "missing")
       return <p className="error">The browser cleared this draft&apos;s audio. Upload it again in step 3.</p>;
     if (session.status !== "ready") return <p className="muted">Opening the draft…</p>;
