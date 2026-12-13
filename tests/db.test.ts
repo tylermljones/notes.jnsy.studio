@@ -76,7 +76,7 @@ test("v1 projects migrate to one-stem v2 projects, notes and audio intact", asyn
   assert.ok(blob);
   assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), audioBytes);
   const raw = await openDB(DB_NAME);
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.equal(await raw.get("audio", "p1"), undefined);
   assert.ok(await raw.get("audio", `p1/${stem.id}`));
   raw.close();

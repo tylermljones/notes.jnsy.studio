@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from "idb";
 import type { Analysis } from "./dsp";
 import type { LiveState } from "./live";
+import type { Journal } from "./journal";
 import type { StemKind } from "./stems";
 
 export type { StemKind };
@@ -87,10 +88,13 @@ interface StemNotesDB extends DBSchema {
   projects: { key: string; value: Project; indexes: { updatedAt: number } };
   /** Keyed `${projectId}/${stemId}`. */
   audio: { key: string; value: Blob };
+  journals: { key: string; value: Journal; indexes: { updatedAt: number } };
+  /** Journal files (draft, final, mood board images, asset files), keyed `${journalId}/${slot}`. */
+  files: { key: string; value: Blob };
 }
 
 export const DB_NAME = "stem-notes";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const audioKey = (projectId: string, stemId: string) => `${projectId}/${stemId}`;
 // Every key that starts with `${projectId}/`. ￿ sorts after any character a UUID can contain.
@@ -147,6 +151,10 @@ export function openStemNotesDB() {
         d.createObjectStore("audio");
       }
       if (oldVersion === 1) await migrateV1(tx);
+      if (oldVersion < 3) {
+        d.createObjectStore("journals", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
+        d.createObjectStore("files");
+      }
     },
     // Another tab wants a newer version: let it go rather than block its upgrade.
     blocking() {
@@ -158,6 +166,8 @@ export function openStemNotesDB() {
 
 let dbPromise: Promise<IDBPDatabase<StemNotesDB>> | null = null;
 const db = () => (dbPromise ??= openStemNotesDB());
+/** The shared database handle, for the journal storage in `journalDb.ts`. */
+export const getDb = db;
 
 /** Save a project, plus any stem audio given (keyed by stem id). */
 export async function saveProject(p: Project, audio?: Map<string, Blob>) {
