@@ -1,0 +1,101 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { JOURNAL_TYPES, newJournal, STAGES, type JournalType } from "@/lib/journal";
+import { deleteJournal, listJournals, saveJournal, type JournalSummary } from "@/lib/journalDb";
+
+const typeLabel = (t: JournalType) => JOURNAL_TYPES.find((x) => x.id === t)?.label ?? t;
+
+/** The journals on the start screen, plus the "New journal" form. */
+export function JournalList({ onOpen }: { onOpen: (id: string) => void }) {
+  const [journals, setJournals] = useState<JournalSummary[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<JournalType>("music");
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => setJournals(await listJournals()), []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const create = async () => {
+    try {
+      const j = newJournal(name.trim() || "Untitled", type);
+      await saveJournal(j);
+      onOpen(j.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't make the journal.");
+    }
+  };
+
+  const remove = async (j: JournalSummary) => {
+    if (!window.confirm(`Delete “${j.name}” and everything in it? This can't be undone.`)) return;
+    await deleteJournal(j.id);
+    void refresh();
+  };
+
+  return (
+    <section className="journals" aria-label="Journals">
+      <div className="journals-head">
+        <h2>Journals</h2>
+        {!creating && (
+          <button type="button" className="btn primary" onClick={() => setCreating(true)}>
+            New journal
+          </button>
+        )}
+      </div>
+
+      {creating && (
+        <form
+          className="new-journal"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Journal name</span>
+            <input autoFocus value={name} placeholder="What is it called?" onChange={(e) => setName(e.target.value)} />
+          </label>
+          <fieldset className="type-picker">
+            <legend>What are we working on today?</legend>
+            <div className="type-cards">
+              {JOURNAL_TYPES.map((t) => (
+                <label key={t.id} className={`type-card${type === t.id ? " on" : ""}`}>
+                  <input type="radio" name="new-type" checked={type === t.id} onChange={() => setType(t.id)} />
+                  <span className="type-name">{t.label}</span>
+                  <span className="muted">{t.blurb}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="row">
+            <button type="submit" className="btn primary">Create journal</button>
+            <button type="button" className="link" onClick={() => setCreating(false)}>Cancel</button>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+        </form>
+      )}
+
+      {journals && journals.length === 0 && !creating && <p className="muted">No journals yet. Start one to take an idea from brief to release.</p>}
+      {journals && journals.length > 0 && (
+        <ul className="journal-items">
+          {journals.map((j) => (
+            <li key={j.id}>
+              <button type="button" className="journal-open recent-like" onClick={() => onOpen(j.id)}>
+                <span className="recent-name">{j.name}</span>
+                <span className="muted">
+                  {typeLabel(j.type)} · last worked on {STAGES.find((s) => s.id === j.lastStage)?.label.toLowerCase()} · {new Date(j.updatedAt).toLocaleDateString()}
+                </span>
+              </button>
+              <button type="button" className="link danger" onClick={() => void remove(j)} aria-label={`Delete ${j.name}`}>
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

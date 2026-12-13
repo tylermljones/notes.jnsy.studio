@@ -83,7 +83,7 @@ test("a Phase 1 (v1) project opens as a one-stem project with its notes", async 
   );
 
   await page.goto("/");
-  await expect(page.locator(".recent-open")).toContainText("1 stem");
+  await expect(page.locator(".recent-open")).toContainText("old mix");
   await page.locator(".recent-open").first().click();
   await expect(page.locator('.wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel("Note", { exact: true }).nth(0)).toHaveValue("first thought");

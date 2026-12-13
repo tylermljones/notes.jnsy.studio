@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
+import { JournalList } from "@/components/journal/JournalList";
+import { JournalView } from "@/components/journal/JournalView";
 import { CancelledError } from "@/lib/analyzeFile";
 import { deleteProject, listProjects, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
 import { Engine, formatTime } from "@/lib/engine";
@@ -19,7 +21,8 @@ type Pending = { file: NotesFile; from: string; live?: string };
 type View =
   | { kind: "library" }
   | { kind: "busy"; label: string; progress: ImportProgress | null }
-  | { kind: "editor"; project: Project; warnings: string[] };
+  | { kind: "editor"; project: Project; warnings: string[] }
+  | { kind: "journal"; id: string };
 
 const ACCEPT = "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus";
 
@@ -185,6 +188,21 @@ export default function Home() {
     void refresh();
   };
 
+  if (view.kind === "journal") {
+    return (
+      <JournalView
+        key={view.id}
+        id={view.id}
+        engine={engine()}
+        onClose={() => {
+          engine().pause();
+          setView({ kind: "library" });
+          void refresh();
+        }}
+      />
+    );
+  }
+
   if (view.kind === "editor") {
     return (
       <Editor
@@ -232,9 +250,11 @@ export default function Home() {
         <a className="home-link" href="https://jnsy.studio">
           ← jnsy.studio
         </a>
-        <h1>Stem Notes</h1>
-        <p className="muted">Timestamped notes on your mixes and stems. Audio never leaves your browser. Live links share notes encrypted, so our server can&apos;t read them.</p>
+        <h1>Creative journal</h1>
+        <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser and never leaves it.</p>
       </header>
+
+      <JournalList onOpen={(id) => setView({ kind: "journal", id })} />
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
 
@@ -243,7 +263,7 @@ export default function Home() {
       ) : (
         <div className="drop-wrap">
           <button type="button" className={`drop${dragging ? " over" : ""}`} onClick={() => fileRef.current?.click()}>
-            <span className="drop-title">Drop an audio file here</span>
+            <span className="drop-title">Just add notes to an audio file</span>
             <span className="muted">or click to choose a file · WAV, AIFF, FLAC, MP3</span>
           </button>
           <span className="drop-links">
@@ -284,14 +304,14 @@ export default function Home() {
 
       {projects && projects.length > 0 && (
         <section className="recent">
-          <h2>Recent</h2>
+          <h2>Earlier audio sessions</h2>
           <ul>
             {projects.map((p) => (
               <li key={p.id}>
                 <button type="button" className="recent-open" onClick={() => void openProject(p.id)} disabled={busy}>
                   <span className="recent-name">{p.name}</span>
                   <span className="muted">
-                    {p.stemCount} {p.stemCount === 1 ? "stem" : "stems"} · {formatSize(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
+                    {formatSize(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
                     {p.noteCount === 1 ? "note" : "notes"} · {new Date(p.updatedAt).toLocaleDateString()}
                   </span>
                 </button>
