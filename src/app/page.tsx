@@ -15,6 +15,7 @@ import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
 import { formatBytes } from "@/lib/format";
 import { openAudioSession } from "@/lib/session";
+import { AUDIO_ACCEPT, AUDIO_FORMATS_LABEL } from "@/lib/stems";
 import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT } from "@/lib/plugin";
 
 type Pending = { file: NotesFile; from: string; live?: string };
@@ -24,8 +25,6 @@ type View =
   | { kind: "busy"; label: string; progress: ImportProgress | null }
   | { kind: "editor"; project: Project; warnings: string[] }
   | { kind: "journal"; id: string };
-
-const ACCEPT = "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus";
 
 export default function Home() {
   const engineRef = useRef<Engine | null>(null);
@@ -119,7 +118,7 @@ export default function Home() {
     const files = gathered.files.slice(0, 1);
     const extra = gathered.files.length - files.length;
     if (!files.length) {
-      setError("No audio files found. Stem Notes reads WAV, AIFF, FLAC, MP3, M4A, OGG and Opus.");
+      setError(`No audio files found. Stem Notes reads ${AUDIO_FORMATS_LABEL}.`);
       return;
     }
     const projectName = files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "new session";
@@ -278,7 +277,7 @@ export default function Home() {
       <input
         ref={fileRef}
         type="file"
-        accept={ACCEPT}
+        accept={AUDIO_ACCEPT}
         hidden
         data-testid="file-input"
         onChange={(e) => {

@@ -1,3 +1,5 @@
+import { AUDIO_ACCEPT } from "./stems.ts";
+
 export type JournalType = "music" | "software" | "visual" | "other";
 
 export const JOURNAL_TYPES: { id: JournalType; label: string; blurb: string }[] = [
@@ -82,7 +84,7 @@ export function newJournal(name: string, type: JournalType, now = Date.now()): J
 
 export function toolsFor(type: JournalType): { waveformAudit: boolean; draftAccept: string; draftLabel: string } {
   return type === "music"
-    ? { waveformAudit: true, draftAccept: "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus", draftLabel: "Drop your first audio draft" }
+    ? { waveformAudit: true, draftAccept: AUDIO_ACCEPT, draftLabel: "Drop your first audio draft" }
     : { waveformAudit: false, draftAccept: "", draftLabel: "Drop your first draft" };
 }
 

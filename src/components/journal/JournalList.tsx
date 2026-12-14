@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Engine } from "@/lib/engine";
+import { downloadBlob } from "@/lib/download";
 import { exportJournal, importJournal } from "@/lib/journalBackup";
 import { JournalFileError } from "@/lib/journalFile";
 import { JOURNAL_TYPES, newJournal, STAGES, type JournalType } from "@/lib/journal";
@@ -49,12 +50,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
 
   const download = async (j: JournalSummary) => {
     const { blob, fileName } = await exportJournal(j.id);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadBlob(blob, fileName);
   };
 
   const remove = async (j: JournalSummary) => {

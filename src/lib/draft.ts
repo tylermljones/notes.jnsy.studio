@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import { importStems, type ImportProgress } from "./importStems";
 import { toolsFor, type FileRef, type Journal } from "./journal";
 import { deleteFile, putFile } from "./journalDb";
-import { isAudioFileName } from "./stems";
+import { isAudioFileName, NOT_AUDIO_MESSAGE } from "./stems";
 
 export class DraftFileError extends Error {}
 
@@ -40,7 +40,7 @@ export async function addDraft(
   signal: AbortSignal,
 ): Promise<{ draft: FileRef }> {
   if (toolsFor(journal.type).waveformAudit) {
-    if (!isAudioFileName(file.name)) throw new DraftFileError("That isn't an audio file. Use WAV, AIFF, FLAC, MP3, M4A, OGG or Opus.");
+    if (!isAudioFileName(file.name)) throw new DraftFileError(NOT_AUDIO_MESSAGE);
     return { draft: refOf(file, (await importSession(journal.name, file, engine, onProgress, signal)).id) };
   }
   await putFile(journal.id, "draft", file);

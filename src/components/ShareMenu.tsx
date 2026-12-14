@@ -15,6 +15,7 @@ import {
   type MergeResult,
   type NotesFile,
 } from "@/lib/exchange";
+import { downloadBlob } from "@/lib/download";
 import { liveLinkHash } from "@/lib/live";
 import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT, PLUGIN_PAGE_URL } from "@/lib/plugin";
 
@@ -29,16 +30,7 @@ type Props = {
 };
 
 /** Save bytes or text as a download. */
-export function download(name: string, data: BlobPart, type: string) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = (name: string, data: BlobPart, type: string) => downloadBlob(new Blob([data], { type }), name);
 
 async function copy(text: string) {
   try {
