@@ -26,8 +26,8 @@ export function BriefStage({ journal, update }: StageProps) {
           ))}
         </div>
       </fieldset>
-      <NotesField label="Inspiration" hint="What sparked this? What have you seen, heard or felt?" value={journal.brief.inspiration} onChange={setBrief("inspiration")} />
       <NotesField label="The idea" hint="The overall idea, in your own words." value={journal.brief.idea} onChange={setBrief("idea")} />
+      <NotesField label="Inspiration" hint="What sparked this? What have you seen, heard or felt?" value={journal.brief.inspiration} onChange={setBrief("inspiration")} />
       <NotesField label="What I want" hint="What it needs to be, and what it must not be." value={journal.brief.wants} onChange={setBrief("wants")} />
     </div>
   );
