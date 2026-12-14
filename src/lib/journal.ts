@@ -25,14 +25,21 @@ export const STAGES: { id: StageId; label: string; step: number }[] = [
 /** A stored file. `sessionId` is the audio session (a `Project` id), music drafts only. */
 export type FileRef = { name: string; size: number; type: string; addedAt: number; sessionId?: string };
 
+/** What we learned about a link when it was added. The picture itself is stored as a file in the same slot as an image. */
+export type LinkPreview = { site?: string; hasImage?: boolean; /** A Bandcamp player address; checked again before it is shown. */ bandcamp?: string };
+
 export type TasteItem = {
   id: string;
-  kind: "link" | "image" | "video";
+  kind: "link" | "image" | "video" | "audio" | "pdf";
   title: string;
   note: string;
   url?: string;
+  preview?: LinkPreview;
   createdAt: number;
 };
+
+/** Whether an item has a stored file: its own file, or a link's preview picture. */
+export const itemHasFile = (t: TasteItem) => t.kind !== "link" || !!t.preview?.hasImage;
 
 export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; fileName?: string; createdAt: number };
 
@@ -61,6 +68,8 @@ export type Journal = {
 
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 200 * 1024 * 1024;
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 export function newJournal(name: string, type: JournalType, now = Date.now()): Journal {
   return {

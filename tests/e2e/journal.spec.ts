@@ -12,6 +12,11 @@ export async function newJournal(page: Page, name: string, type: "Music" | "Soft
   await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
 }
 
+// Link previews would reach out to real sites. Every test gets "no preview" unless it sets its own answer.
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "test" } }));
+});
+
 const HEADINGS = ["Brief", "1 Taste shopping", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 
 test("make a journal, fill the brief, and it survives a reload", async ({ page }) => {
@@ -98,8 +103,118 @@ test("mood board refuses unsafe links and non-images", async ({ page }) => {
   await expect(taste.locator(".taste-card")).toHaveCount(0);
 
   await taste.getByTestId("taste-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
-  await expect(taste.getByRole("alert")).toContainText("Only images and links");
+  await expect(taste.getByRole("alert")).toContainText("Only images, audio, PDFs and links");
   await expect(taste.locator(".taste-card")).toHaveCount(0);
+});
+
+test("a YouTube link gets a thumbnail and plays inside the journal only when asked", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route("**/api/preview*", (route) =>
+    route.fulfill({ json: { title: "A great video", site: "YouTube", image: { type: "image/png", data: PNG.toString("base64") } } }),
+  );
+  // Stand in for YouTube so the test needs no internet. The page's security policy still decides whether the frame may load.
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<p>player</p>" }));
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  await taste.getByRole("button", { name: "Add link" }).click();
+
+  // The title from the page replaces the plain host name, and the picture is stored and shown.
+  await expect(taste.getByRole("link", { name: "A great video" })).toBeVisible();
+  await expect(taste.locator(".embed-poster img")).toBeVisible();
+  await expect(taste.locator("iframe")).toHaveCount(0);
+
+  await taste.getByRole("button", { name: "Play A great video" }).click();
+  const frame = taste.locator("iframe.taste-embed");
+  await expect(frame).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+  await expect(frame).toHaveAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  await expect(page.frameLocator("iframe.taste-embed").getByText("player")).toBeVisible();
+
+  // The preview picture comes back after a reload, from the browser's own storage.
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-taste .embed-poster img")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a link still works when no preview can be fetched", async ({ page }) => {
+  await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "The site said 403." } }));
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("example.com/poster");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  await expect(taste.getByRole("link", { name: "example.com" })).toHaveAttribute("href", "https://example.com/poster");
+  await expect(taste.locator(".taste-host")).not.toContainText("getting preview");
+  await expect(taste.locator("img, iframe")).toHaveCount(0);
+});
+
+test("a link deleted before its preview arrives leaves no picture behind", async ({ page }) => {
+  await page.route("**/api/preview*", async (route) => {
+    await new Promise((r) => setTimeout(r, 700));
+    await route.fulfill({ json: { title: "Late", image: { type: "image/png", data: PNG.toString("base64") } } }).catch(() => {});
+  });
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("example.com/late");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  await taste.getByRole("button", { name: "Delete example.com" }).click();
+  await page.waitForTimeout(1500);
+  await expect(taste.locator(".taste-card")).toHaveCount(0);
+  const stored = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.databases().then((dbs) => dbs.map((d) => d.name!));
+        open.then((names) => {
+          let total = 0;
+          let left = names.length;
+          for (const name of names) {
+            const req = indexedDB.open(name);
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const db = req.result;
+              if (db.objectStoreNames.contains("files")) {
+                const c = db.transaction("files").objectStore("files").count();
+                c.onsuccess = () => {
+                  total += c.result;
+                  db.close();
+                  if (--left === 0) resolve(total);
+                };
+              } else {
+                db.close();
+                if (--left === 0) resolve(total);
+              }
+            };
+          }
+          if (!names.length) resolve(0);
+        });
+      }),
+  );
+  expect(stored).toBe(0);
+});
+
+test("audio files and PDFs can be dropped onto the mood board and are shown in place", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByTestId("taste-file-input").setInputFiles([
+    { name: "sketch.wav", mimeType: "audio/wav", buffer: Buffer.from(wav(0.3, [sin(220, 0.2)])) },
+    { name: "brief.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF") },
+  ]);
+  await expect(taste.locator("audio[aria-label='sketch']")).toBeVisible();
+  await expect(taste.locator("iframe[title='brief']")).toBeVisible();
+  await expect(taste.getByRole("link", { name: /Open brief\.pdf/ })).toHaveAttribute("href", /^blob:/);
+
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-taste audio[aria-label='sketch']")).toBeVisible();
+  await expect(page.locator("#stage-taste iframe[title='brief']")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("assets list keeps the reason for each item", async ({ page }) => {
@@ -427,7 +542,7 @@ test("release takes screenshots, screen recordings and links", async ({ page }) 
   await expect(board.locator("video")).toHaveCount(1);
 
   await board.getByTestId("release-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
-  await expect(board.getByRole("alert")).toContainText("Only images, screen recordings and links");
+  await expect(board.getByRole("alert")).toContainText("Only images, screen recordings, audio, PDFs and links");
   await board.getByLabel("Link address").fill("javascript:alert(1)");
   await board.getByRole("button", { name: "Add link" }).click();
   await expect(board.getByRole("alert")).toContainText("web address");

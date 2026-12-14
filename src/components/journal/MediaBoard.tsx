@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, safeUrl, type TasteItem } from "@/lib/journal";
+import { embedFor } from "@/lib/embeds";
+import { itemHasFile, MAX_AUDIO_BYTES, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO_BYTES, safeUrl, type TasteItem } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
+import { AUDIO_ACCEPT, isAudioFileName } from "@/lib/stems";
 
 const hostOf = (url: string) => {
   try {
@@ -11,6 +13,28 @@ const hostOf = (url: string) => {
     return url;
   }
 };
+
+const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+const isAudio = (f: File) => f.type.startsWith("audio/") || isAudioFileName(f.name);
+
+type Preview = { title?: string; site?: string; bandcamp?: string; image?: Blob };
+
+/** Asks our own server for a link's title and picture. Null when there is none; a link still works without one. */
+async function fetchPreview(url: string): Promise<Preview | null> {
+  try {
+    const res = await fetch(`/api/preview?url=${encodeURIComponent(url)}`);
+    if (!res.ok) return null;
+    const d = (await res.json()) as { title?: string; site?: string; bandcamp?: string; image?: { type: string; data: string } };
+    let image: Blob | undefined;
+    if (d.image) {
+      const bytes = Uint8Array.from(atob(d.image.data), (c) => c.charCodeAt(0));
+      image = new Blob([bytes], { type: d.image.type });
+    }
+    return { title: d.title, site: d.site, bandcamp: d.bandcamp, image };
+  } catch {
+    return null;
+  }
+}
 
 type Props = {
   journalId: string;
@@ -26,25 +50,33 @@ type Props = {
   refusal: string;
 };
 
-/** A board of links, images and (optionally) screen recordings, kept in the browser. Used for the mood board and the release evidence. */
+/** A board of links (with previews and players), images, audio, PDFs and (optionally) screen recordings, kept in the browser. Used for the mood board and the release evidence. */
 export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allowVideo, testId, refusal }: Props) {
   const [address, setAddress] = useState("");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [urls, setUrls] = useState<Map<string, string>>(new Map());
+  const [playing, setPlaying] = useState<Set<string>>(new Set());
+  const [pending, setPending] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
   const created = useRef<string[]>([]);
+  // The latest list, for work that finishes after the person has already moved on (a preview arriving for a deleted link).
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
-  // Show each stored image through a temporary address, and let go of it when it's no longer needed.
-  const imageIds = items.filter((t) => t.kind !== "link").map((t) => t.id).join(",");
+  // Show each stored file through a temporary address, and let go of it when it's no longer needed.
+  const fileIds = items.filter(itemHasFile).map((t) => `${t.id}:${t.kind}`).join(",");
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const next = new Map<string, string>();
-      for (const id of imageIds ? imageIds.split(",") : []) {
-        const blob = await getFile(journalId, `${slotPrefix}/${id}`);
-        if (blob) {
+      for (const entry of fileIds ? fileIds.split(",") : []) {
+        const [id, kind] = entry.split(":");
+        const stored = await getFile(journalId, `${slotPrefix}/${id}`);
+        if (stored) {
+          // A PDF is always shown as a PDF, whatever a backup file claims it is, so it can never run as a page.
+          const blob = kind === "pdf" ? new Blob([stored], { type: "application/pdf" }) : stored;
           const url = URL.createObjectURL(blob);
           created.current.push(url);
           next.set(id, url);
@@ -55,7 +87,7 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
     return () => {
       cancelled = true;
     };
-  }, [journalId, slotPrefix, imageIds]);
+  }, [journalId, slotPrefix, fileIds]);
   useEffect(() => () => created.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   const add = (item: TasteItem) => onItems((list) => [...list, item]);
@@ -67,37 +99,83 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
       setMessage("That doesn't look like a web address. Use a link that starts with http or https, or a plain domain like example.com.");
       return;
     }
-    add({ id: crypto.randomUUID(), kind: "link", url, title: title.trim() || hostOf(url), note: note.trim(), createdAt: Date.now() });
+    const id = crypto.randomUUID();
+    const typedTitle = title.trim();
+    add({ id, kind: "link", url, title: typedTitle || hostOf(url), note: note.trim(), createdAt: Date.now() });
     setAddress("");
     setTitle("");
     setNote("");
+    void addPreview(id, url, !typedTitle);
+  };
+
+  // Fetch the page's title and picture after the link is already on the board, so adding never waits on another site.
+  const addPreview = async (id: string, url: string, useTheirTitle: boolean) => {
+    const gone = () => !itemsRef.current.some((t) => t.id === id);
+    setPending((p) => new Set(p).add(id));
+    try {
+      const found = await fetchPreview(url);
+      if (!found || gone()) return;
+      let hasImage = false;
+      if (found.image) {
+        try {
+          await putFile(journalId, `${slotPrefix}/${id}`, found.image);
+          hasImage = true;
+        } catch {
+          /* no room for the picture: keep the link without one */
+        }
+      }
+      if (gone()) {
+        if (hasImage) await deleteFile(journalId, `${slotPrefix}/${id}`);
+        return;
+      }
+      onItems((list) =>
+        list.map((t) =>
+          t.id === id
+            ? { ...t, title: useTheirTitle && found.title ? found.title : t.title, preview: { site: found.site, hasImage, bandcamp: found.bandcamp } }
+            : t,
+        ),
+      );
+    } finally {
+      setPending((p) => {
+        const next = new Set(p);
+        next.delete(id);
+        return next;
+      });
+    }
   };
 
   const addImages = async (files: File[]) => {
     setMessage(null);
     for (const f of files) {
       const isVideo = allowVideo && f.type.startsWith("video/");
-      if (!isVideo && !f.type.startsWith("image/")) {
+      const kind: TasteItem["kind"] = isVideo ? "video" : f.type.startsWith("image/") ? "image" : isPdf(f) ? "pdf" : isAudio(f) ? "audio" : "link";
+      if (kind === "link") {
         setMessage(refusal);
         continue;
       }
-      if (isVideo ? f.size > MAX_VIDEO_BYTES : f.size > MAX_IMAGE_BYTES) {
-        setMessage(isVideo ? "That recording is over 500 MB." : "That image is over 15 MB.");
+      const [limit, tooBig] = ({
+        video: [MAX_VIDEO_BYTES, "That recording is over 500 MB."],
+        image: [MAX_IMAGE_BYTES, "That image is over 15 MB."],
+        pdf: [MAX_PDF_BYTES, "That PDF is over 50 MB."],
+        audio: [MAX_AUDIO_BYTES, "That audio file is over 200 MB."],
+      } as Record<typeof kind, [number, string]>)[kind];
+      if (f.size > limit) {
+        setMessage(tooBig);
         continue;
       }
       const id = crypto.randomUUID();
       try {
         await putFile(journalId, `${slotPrefix}/${id}`, f);
       } catch (e) {
-        setMessage(e instanceof Error ? e.message : "Couldn't save that image.");
+        setMessage(e instanceof Error ? e.message : "Couldn't save that file.");
         continue;
       }
-      add({ id, kind: isVideo ? "video" : "image", title: f.name.replace(/\.[^.]+$/, "") || (isVideo ? "recording" : "image"), note: "", createdAt: Date.now() });
+      add({ id, kind, title: f.name.replace(/\.[^.]+$/, "") || kind, note: "", createdAt: Date.now() });
     }
   };
 
   const remove = async (item: TasteItem) => {
-    if (item.kind !== "link") await deleteFile(journalId, `${slotPrefix}/${item.id}`);
+    if (itemHasFile(item)) await deleteFile(journalId, `${slotPrefix}/${item.id}`);
     onItems((list) => list.filter((t) => t.id !== item.id));
   };
   const edit = (id: string, patch: Partial<TasteItem>) =>
@@ -144,13 +222,13 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
         </label>
         <div className="row">
           <button type="submit" className="btn">Add link</button>
-          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>{allowVideo ? "Add images or recordings" : "Add images"}</button>
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>{allowVideo ? "Add images, recordings, audio or PDFs" : "Add images, audio or PDFs"}</button>
         </div>
       </form>
       <input
         ref={fileRef}
         type="file"
-        accept={allowVideo ? "image/*,video/*" : "image/*"}
+        accept={`${allowVideo ? "image/*,video/*" : "image/*"},${AUDIO_ACCEPT},application/pdf,.pdf`}
         multiple
         hidden
         data-testid={testId}
@@ -164,38 +242,92 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
 
       {items.length > 0 && (
         <ul className="taste-grid">
-          {items.map((t) => (
-            <li key={t.id} className="taste-card">
-              {t.kind !== "link" ? (
-                urls.get(t.id) ? (
-                  t.kind === "video" ? (
-                    <video src={urls.get(t.id)} controls aria-label={t.title} />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={urls.get(t.id)} alt={t.title} />
-                  )
+          {items.map((t) => {
+            const href = t.kind === "link" ? safeUrl(t.url ?? "") : null;
+            const embed = href ? embedFor(href, t.preview?.bandcamp) : null;
+            const file = urls.get(t.id);
+            const wide = !!embed || t.kind === "pdf" || t.kind === "audio";
+            return (
+              <li key={t.id} className={`taste-card${wide ? " wide" : ""}`}>
+                {t.kind === "image" && (file ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={file} alt={t.title} />
                 ) : (
                   <div className="taste-missing muted">File missing</div>
-                )
-              ) : safeUrl(t.url ?? "") ? (
-                <a href={safeUrl(t.url ?? "")!} target="_blank" rel="noopener noreferrer">{t.title}</a>
-              ) : (
-                // A link from an imported backup that isn't a web address: show the words, never make it clickable.
-                <span>{t.title}</span>
-              )}
-              {t.kind === "link" && safeUrl(t.url ?? "") && <span className="muted taste-host">{hostOf(t.url ?? "")}</span>}
-              <input
-                className="taste-note"
-                value={t.note}
-                aria-label={`Note on ${t.title}`}
-                placeholder="why it's here"
-                onChange={(e) => edit(t.id, { note: e.target.value })}
-              />
-              <button type="button" className="link danger" aria-label={`Delete ${t.title}`} onClick={() => void remove(t)}>
-                Delete
-              </button>
-            </li>
-          ))}
+                ))}
+                {t.kind === "video" && (file ? <video src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">File missing</div>)}
+                {t.kind === "audio" && (file ? <audio src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">File missing</div>)}
+                {t.kind === "pdf" &&
+                  (file ? (
+                    <>
+                      <iframe className="taste-pdf" src={file} title={t.title} />
+                      <a href={file} target="_blank" rel="noopener noreferrer" className="taste-host">Open {t.title}.pdf in a new tab</a>
+                    </>
+                  ) : (
+                    <div className="taste-missing muted">File missing</div>
+                  ))}
+                {embed &&
+                  (playing.has(t.id) ? (
+                    <iframe
+                      className="taste-embed"
+                      src={embed.src}
+                      title={`${t.title} player`}
+                      style={embed.height ? { height: embed.height } : { aspectRatio: "16 / 9" }}
+                      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                      allowFullScreen
+                      loading="lazy"
+                      // Players are only given what they need. Some (YouTube) refuse to play with no referrer at all.
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="embed-poster"
+                      style={embed.height ? { height: Math.min(embed.height, 200) } : { aspectRatio: "16 / 9" }}
+                      aria-label={`${embed.action} ${t.title}`}
+                      onClick={() => setPlaying((p) => new Set(p).add(t.id))}
+                    >
+                      {file && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={file} alt="" />
+                      )}
+                      <span className="embed-play" aria-hidden="true">{embed.action === "Play" ? "▶" : "View"}</span>
+                    </button>
+                  ))}
+                {t.kind === "link" && !embed && file && href && (
+                  <a href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true" className="taste-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={file} alt="" />
+                  </a>
+                )}
+                {t.kind === "link" &&
+                  (href ? (
+                    <a href={href} target="_blank" rel="noopener noreferrer">{t.title}</a>
+                  ) : (
+                    // A link from an imported backup that isn't a web address: show the words, never make it clickable.
+                    <span>{t.title}</span>
+                  ))}
+                {t.kind === "link" && href && (
+                  <span className="muted taste-host">
+                    {t.preview?.site ? `${t.preview.site} · ` : ""}
+                    {hostOf(href)}
+                    {pending.has(t.id) ? " · getting preview…" : ""}
+                  </span>
+                )}
+                <input
+                  className="taste-note"
+                  value={t.note}
+                  aria-label={`Note on ${t.title}`}
+                  placeholder="why it's here"
+                  onChange={(e) => edit(t.id, { note: e.target.value })}
+                />
+                <button type="button" className="link danger" aria-label={`Delete ${t.title}`} onClick={() => void remove(t)}>
+                  Delete
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
