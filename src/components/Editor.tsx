@@ -1,61 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Note, Project, Stem } from "@/lib/db";
+import type { Note, Project } from "@/lib/db";
 import { deleteAudio, REFERENCE_KEY, saveProject } from "@/lib/db";
 import { matchGainDb } from "@/lib/dsp";
 import { formatTime, type Engine, type Listening } from "@/lib/engine";
 import { analyseReference } from "@/lib/importStems";
 import { fullView, zoomAround, type Range, type View } from "@/lib/view";
-import { audibleStems } from "@/lib/stems";
 import { mergeNotes, type NotesFile } from "@/lib/exchange";
 import { ShareMenu } from "./ShareMenu";
 import { useLiveSync } from "./useLiveSync";
 import { endLive, type LiveStatus } from "@/lib/liveSync";
 import { newLiveKey } from "@/lib/live";
-import { MIX, Timeline, type LaneId, type Selection } from "./Timeline";
+import { Timeline, type LaneId, type Selection } from "./Timeline";
 
 type Props = {
   project: Project;
   engine: Engine;
   /** Shown once as dismissible banners (short stems, memory). */
   warnings: string[];
-  onClose: () => void;
+  onClose?: () => void;
+  /** Inside a journal's audit: no library button or session name, no reference slot, and shortcuts only while it has focus. */
+  embedded?: boolean;
 };
 
 const fmtLufs = (v: number) => (isFinite(v) ? `${v.toFixed(1).replace("-", "−")}` : "—");
 
-/** A boolean UI preference kept in localStorage. */
-function useStoredFlag(key: string, initial: boolean) {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const v = localStorage.getItem(key);
-    if (v !== null) setValue(v === "1");
-  }, [key]);
-  const set = useCallback(
-    (next: boolean) => {
-      setValue(next);
-      localStorage.setItem(key, next ? "1" : "0");
-    },
-    [key],
-  );
-  return [value, set] as const;
-}
-
-/** "all", "mix" or a stem id. */
-type Filter = string;
-
-export function Editor({ project: initial, engine, warnings: initialWarnings, onClose }: Props) {
+export function Editor({ project: initial, engine, warnings: initialWarnings, onClose, embedded = false }: Props) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [project, setProject] = useState(initial);
   const [playing, setPlaying] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [focusedLane, setFocusedLane] = useState<LaneId | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
   const [warnings, setWarnings] = useState(initialWarnings);
-  const [collapsed, setCollapsed] = useStoredFlag("stemNotes.collapsed", false);
-  const [soloOnJump, setSoloOnJump] = useStoredFlag("stemNotes.soloOnJump", false);
   const liveStatus = useLiveSync(project, setProject, (msg) => setWarnings((ws) => [msg, ...ws.filter((w) => w !== msg)]));
   const startLive = () => {
     const key = newLiveKey();
@@ -69,7 +48,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   };
   const { mix, notes } = project;
   const stems = useMemo(() => [...project.stems].sort((a, b) => a.order - b.order), [project.stems]);
-  const audible = useMemo(() => audibleStems(stems), [stems]);
   const stemById = useMemo(() => new Map(stems.map((s) => [s.id, s])), [stems]);
 
   // Debounced save whenever the project changes.
@@ -83,7 +61,12 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     return () => clearTimeout(t);
   }, [project]);
 
-  // Keep the engine's mute, solo and volume in step with the saved stem state.
+  // Older sessions can carry per-stem volume, mute and solo from before they were removed: keep them as they were.
+  useEffect(() => {
+    engine.setStates(stems);
+    for (const s of stems) engine.setVolume(s.id, s.volumeDb);
+  }, [engine, stems]);
+
   useEffect(() => {
     engine.setStates(stems);
     for (const s of stems) engine.setVolume(s.id, s.volumeDb);
@@ -115,19 +98,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     return result;
   };
   const deleteNote = (id: string) => update((p) => ({ ...p, notes: p.notes.filter((n) => n.id !== id) }));
-  const updateStems = useCallback(
-    (fn: (s: Stem) => Stem) => update((p) => ({ ...p, stems: p.stems.map(fn) })),
-    [update],
-  );
-  const updateStem = useCallback(
-    (id: string, patch: Partial<Stem>) => updateStems((s) => (s.id === id ? { ...s, ...patch } : s)),
-    [updateStems],
-  );
-  const toggleMute = useCallback((id: string) => updateStems((s) => (s.id === id ? { ...s, muted: !s.muted } : s)), [updateStems]);
-  const toggleSolo = useCallback((id: string) => updateStems((s) => (s.id === id ? { ...s, soloed: !s.soloed } : s)), [updateStems]);
-  const clearSolos = useCallback(() => updateStems((s) => ({ ...s, soloed: false })), [updateStems]);
-  const resetAll = useCallback(() => updateStems((s) => ({ ...s, soloed: false, muted: false })), [updateStems]);
-
   const toggle = useCallback(async () => {
     await engine.toggle();
     setPlaying(engine.playing);
@@ -136,8 +106,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   const seek = useCallback((t: number) => engine.seek(t), [engine]);
 
   const addNote = useCallback(() => {
-    // The lane the selection started in wins, then the focused lane, else the whole mix.
-    const lane = selection?.lane ?? focusedLane;
     const note: Note = {
       id: crypto.randomUUID(),
       start: selection ? selection.start : engine.time,
@@ -146,13 +114,13 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
       resolved: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      stemId: lane && lane !== MIX && stemById.has(lane) ? lane : null,
+      stemId: null,
     };
     update((p) => ({ ...p, notes: [...p.notes, note] }));
     setActiveNoteId(note.id);
     setFocusNoteId(note.id);
     setSelection(null);
-  }, [selection, focusedLane, engine, stemById, update]);
+  }, [selection, engine, update]);
 
   // L: loop the selection, else the active range note. Again to stop.
   const toggleLoop = useCallback(() => {
@@ -201,9 +169,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     await deleteAudio(project.id, REFERENCE_KEY);
   };
 
-  // Lanes reachable with ↑/↓: the mix, then the stems unless they're collapsed.
-  const laneOrder = useMemo(() => [MIX, ...(collapsed ? [] : stems.map((s) => s.id))], [collapsed, stems]);
-
   // Keyboard: see the shortcuts footer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -215,10 +180,10 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (embedded && !rootRef.current?.contains(el)) return;
       // Arrows belong to a focused volume slider or dropdown.
       const control = el.tagName === "SELECT" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "range");
       if (control && e.key.startsWith("Arrow")) return;
-      const stemFocused = focusedLane && focusedLane !== MIX && stemById.has(focusedLane) ? focusedLane : null;
       if (e.code === "Space") {
         e.preventDefault();
         void toggle();
@@ -229,26 +194,13 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         e.preventDefault();
         const step = e.shiftKey ? 1 : 5;
         seek(engine.time + (e.key === "ArrowLeft" ? -step : step));
-      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-        e.preventDefault();
-        const i = focusedLane ? laneOrder.indexOf(focusedLane) : -1;
-        const next = e.key === "ArrowUp" ? Math.max(0, i - 1) : Math.min(laneOrder.length - 1, i + 1);
-        setFocusedLane(laneOrder[next]);
-      } else if (e.key === "m" || e.key === "M") {
-        if (stemFocused) toggleMute(stemFocused);
-      } else if ((e.key === "s" || e.key === "S") && e.shiftKey) {
-        clearSolos();
-      } else if (e.key === "s" || e.key === "S") {
-        if (stemFocused) toggleSolo(stemFocused);
-      } else if (e.key === "0") {
-        resetAll();
       } else if (e.key === "l" || e.key === "L") {
         toggleLoop();
       } else if (e.key === "=" || e.key === "+") {
         zoom(0.5);
       } else if (e.key === "-" || e.key === "_") {
         zoom(2);
-      } else if ((e.key === "r" || e.key === "R") && engine.hasReference) {
+      } else if ((e.key === "r" || e.key === "R") && !embedded && engine.hasReference) {
         listen(engine.listening === "mix" ? "ref" : "mix");
       } else if (e.key === "Home") {
         seek(0);
@@ -258,17 +210,16 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, addNote, seek, engine, focusedLane, laneOrder, stemById, toggleMute, toggleSolo, clearSolos, resetAll, toggleLoop, zoom, listen]);
+  }, [toggle, addNote, seek, engine, embedded, toggleLoop, zoom, listen]);
+
+  // Inside a journal the page can scroll away from the player: stop it when the audit goes.
+  useEffect(() => (embedded ? () => engine.pause() : undefined), [embedded, engine]);
 
   const sorted = useMemo(() => [...notes].sort((a, b) => a.start - b.start), [notes]);
 
   const jumpToNote = (id: string) => {
     const n = notes.find((x) => x.id === id);
     if (!n) return;
-    if (soloOnJump) {
-      // Solo the note's stem (or clear solos for a mix note) before seeking, so you hear what it's about.
-      updateStems((s) => ({ ...s, soloed: n.stemId !== null && s.id === n.stemId }));
-    }
     setActiveNoteId(id);
     seek(n.start);
     document.getElementById(`note-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -276,30 +227,41 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
 
   const shown = sorted
     .map((n, i) => ({ n, num: i + 1 }))
-    .filter(({ n }) => filter === "all" || (filter === MIX ? n.stemId === null : n.stemId === filter))
     .filter(({ n }) => !query.trim() || n.text.toLowerCase().includes(query.trim().toLowerCase()));
   const open = notes.filter((n) => !n.resolved).length;
-  const laneLabel = (stemId: string | null) => (stemId === null ? "mix" : stemById.get(stemId)?.name ?? "mix");
 
   return (
-    <main className="editor">
+    <div
+      ref={rootRef}
+      className={`editor${embedded ? " embedded" : ""}`}
+      role={embedded ? "region" : "main"}
+      aria-label={embedded ? "Audio audit" : undefined}
+      tabIndex={embedded ? -1 : undefined}
+      onPointerDown={(e) => {
+        // Give the audit the keyboard when it's clicked, without stealing focus from a field inside it.
+        if (embedded && !(e.target as HTMLElement).closest("input, textarea, select, button")) rootRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <header className="editor-head">
-        <button type="button" className="link" onClick={onClose}>
-          ← Library
-        </button>
-        <input
-          className="title-input"
-          value={project.name}
-          aria-label="Session name"
-          onChange={(e) => update((p) => ({ ...p, name: e.target.value }))}
-        />
-        <dl className="stats" title="Measured on the sum of the stems">
+        {!embedded && (
+          <>
+            <button type="button" className="link" onClick={onClose}>
+              ← Library
+            </button>
+            <input
+              className="title-input"
+              value={project.name}
+              aria-label="Session name"
+              onChange={(e) => update((p) => ({ ...p, name: e.target.value }))}
+            />
+          </>
+        )}
+        <dl className="stats" title="Measured on the whole file">
           <div><dt>Integrated</dt><dd>{fmtLufs(mix.integrated)} LUFS</dd></div>
           <div><dt>Max short-term</dt><dd>{fmtLufs(mix.maxShortTerm)}</dd></div>
           <div><dt>Max momentary</dt><dd>{fmtLufs(mix.maxMomentary)}</dd></div>
           <div><dt>Sample peak</dt><dd>{fmtLufs(mix.samplePeakDb)} dBFS</dd></div>
           <div><dt>Length</dt><dd>{formatTime(duration)}</dd></div>
-          <div><dt>Stems</dt><dd>{stems.length} {stems.length === 1 ? "stem" : "stems"}</dd></div>
         </dl>
         {liveStatus && <LivePill status={liveStatus} />}
         <ShareMenu project={project} onMerge={importNotes} onStartLive={startLive} onStopLive={stopLive} />
@@ -324,8 +286,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           selection={selection}
           activeNoteId={activeNoteId}
           focusedLane={focusedLane}
-          collapsed={collapsed}
-          audible={audible}
           view={view}
           onView={setView}
           loop={loop}
@@ -334,13 +294,6 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           onSelect={setSelection}
           onNoteClick={jumpToNote}
           onFocusLane={setFocusedLane}
-          onToggleCollapsed={() => {
-            if (!collapsed && focusedLane !== MIX) setFocusedLane(null);
-            setCollapsed(!collapsed);
-          }}
-          onStemChange={updateStem}
-          onToggleMute={toggleMute}
-          onToggleSolo={toggleSolo}
         />
         <div className="transport">
           <button type="button" className="btn primary" onClick={() => void toggle()} aria-label={playing ? "Pause" : "Play"}>
@@ -349,7 +302,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           <Clock getTime={getTime} duration={duration} />
           <span className="hint">
             {selection
-              ? `Selected ${formatTime(selection.start, true)}–${formatTime(selection.end, true)} on ${laneLabel(selection.lane === MIX ? null : selection.lane)}`
+              ? `Selected ${formatTime(selection.start, true)}–${formatTime(selection.end, true)}`
               : "Click to seek · drag to select a range"}
           </span>
           <span className="legend" aria-label="Colour key">
@@ -371,7 +324,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
             Add note <kbd>C</kbd>
           </button>
         </div>
-        <div className="ref-bar">
+        {!embedded && <div className="ref-bar">
           {reference ? (
             <>
               <span className="ab" role="group" aria-label="Listen to">
@@ -411,7 +364,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
               if (f) void addReference(f);
             }}
           />
-        </div>
+        </div>}
       </section>
 
       <section className="notes" aria-label="Notes">
@@ -428,31 +381,14 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
               onChange={(e) => setQuery(e.target.value)}
             />
           )}
-          <label className="note-check solo-jump" title="Clicking a stem note's time solos that stem. A mix note clears solos.">
-            <input type="checkbox" checked={soloOnJump} onChange={(e) => setSoloOnJump(e.target.checked)} />
-            Solo on jump
-          </label>
         </div>
-        {notes.length > 0 && stems.length > 0 && (
-          <div className="note-filter" role="group" aria-label="Filter notes">
-            {[{ id: "all", name: "all" }, { id: MIX, name: "mix" }, ...stems].map((f, i) => (
-              <span key={f.id}>
-                {i > 0 && <span className="sep"> · </span>}
-                <button type="button" className="link" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-                  {f.name}
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
         {sorted.length === 0 ? (
           <p className="empty">
-            Press <kbd>C</kbd> while listening to drop a note at the playhead, or drag across a lane to note a range. Notes go on the lane
-            you last clicked.
+            Press <kbd>C</kbd> while listening to drop a note at the playhead, or drag across the waveform to note a range.
           </p>
         ) : shown.length === 0 ? (
           <p className="empty">
-            {query.trim() ? `No notes match “${query.trim()}”.` : `No notes on ${laneLabel(filter === MIX ? null : filter)} yet.`}
+            {query.trim() ? `No notes match “${query.trim()}”.` : "No notes yet."}
           </p>
         ) : (
           <ol className="note-list">
@@ -468,19 +404,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
                   {formatTime(n.start, true)}
                   {n.end !== null && `–${formatTime(n.end, true)}`}
                 </button>
-                <select
-                  className="note-stem"
-                  aria-label={`Stem for note ${num}`}
-                  value={n.stemId ?? MIX}
-                  onChange={(e) => updateNote(n.id, { stemId: e.target.value === MIX ? null : e.target.value })}
-                >
-                  <option value={MIX}>mix</option>
-                  {stems.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                {n.stemId !== null && stemById.has(n.stemId) && <span className="note-stem">{stemById.get(n.stemId)!.name}</span>}
                 <AutoTextarea
                   value={n.text}
                   autoFocus={n.id === focusNoteId}
@@ -505,19 +429,14 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         <span><kbd>C</kbd> add note</span>
         <span><kbd>←</kbd><kbd>→</kbd> 5 s</span>
         <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> 1 s</span>
-        <span><kbd>↑</kbd><kbd>↓</kbd> lane focus</span>
-        <span><kbd>M</kbd> mute</span>
-        <span><kbd>S</kbd> solo</span>
-        <span><kbd>Shift</kbd>+<kbd>S</kbd> clear solos</span>
-        <span><kbd>0</kbd> unmute and unsolo all</span>
         <span><kbd>L</kbd> loop selection</span>
         <span><kbd>=</kbd><kbd>-</kbd> zoom</span>
         <span><kbd>Ctrl</kbd>+scroll zoom · <kbd>Shift</kbd>+scroll move</span>
-        <span><kbd>R</kbd> mix / reference</span>
+        {!embedded && <span><kbd>R</kbd> mix / reference</span>}
         <span><kbd>Home</kbd> start</span>
         <span><kbd>Esc</kbd> clear selection</span>
       </footer>
-    </main>
+    </div>
   );
 }
 

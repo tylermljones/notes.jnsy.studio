@@ -105,3 +105,29 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Test vectors:* fixed inputs with known correct outputs. The plugin will use the same ones to prove its C++ locking matches the website's exactly.
 
 **Your step.** Live links need a small database on Vercel before they work on the real site (instructions in the chat). Until then everything else works as before, and starting a live link just shows "Live links aren't set up on this server yet".
+
+## 2026-12-13 · The creative process journal
+
+**What we built.** Stem Notes became a creative process journal. A project is now one long page with every stage on it in order: Brief, then 1 Taste shopping, 2 Asset creation, 3 Assemble draft, 4 Critical audit, 5 Tighten up and 6 Release and reflect. A list down the left jumps to each section. It's all saved in the browser, so anyone can use it without an account. For music the audit is the old waveform and timestamped notes. For software, visual and other work the audit is a plain list of notes, and you said you'd find another way for software later.
+
+**What went away.** Stem lanes, per-stem mute and solo, and folder import. Old multi-stem sessions still open, but they play as one combined mix. Live links, share links, `.stemnotes` files and the Stem Notes Inbox plugin were left alone on purpose, because the plugin depends on them.
+
+**Decisions worth knowing.**
+
+- *The final version is stored by itself.* If it lived inside the draft's audio session, replacing the draft would delete it. So the final sits in its own slot, and Release matches its loudness to the draft each time you open the page (a few seconds of work).
+- *Replacing a draft keeps the old one until the new one is in.* If the new file fails or you cancel, nothing is lost.
+- *Shortcuts only work once you click the audit.* On a long page, Space would otherwise stop you scrolling.
+- *Backups are one `.journal` file.* A big journal can hold hours of audio, so the file is built from pieces rather than one giant block of text.
+
+**What went wrong, and how we fixed it.**
+
+- *The first mood board links could have run any code.* A link like `javascript:...` is a web address that runs code when clicked. We only accept `http` and `https`, and test that the others are refused.
+- *Plain `new AudioContext()` broke the build.* The server tried to prepare the start page and the audio engine doesn't exist there. The engine is now only created when something actually needs it.
+
+**New concepts.**
+
+- *IndexedDB:* a database built into the browser. It holds your journals and files on your own computer.
+- *Object URL:* a temporary address the browser makes so an image you stored can be shown on the page.
+- *Container file:* a file that holds a description plus several other files, like a zip but simpler.
+
+**Your step.** Open a journal, work it from brief to release, and tell me what feels clumsy. The look is untouched from Stem Notes, so the new pages are the part to judge. I can't see or hear the page, so spacing and colour are your call.

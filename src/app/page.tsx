@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
+import { JournalList } from "@/components/journal/JournalList";
+import { JournalView } from "@/components/journal/JournalView";
 import { CancelledError } from "@/lib/analyzeFile";
-import { deleteProject, listProjects, loadProject, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
+import { deleteProject, listProjects, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
 import { Engine, formatTime } from "@/lib/engine";
 import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
-import { importStems, openReference, openStems, type ImportProgress } from "@/lib/importStems";
-import { matchGainDb } from "@/lib/dsp";
-import { MAX_STEMS } from "@/lib/stems";
+import { importStems, type ImportProgress } from "@/lib/importStems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
+import { formatBytes } from "@/lib/format";
+import { openAudioSession } from "@/lib/session";
 import { PLUGIN_DOWNLOAD_URL, PLUGIN_INSTALL_HINT } from "@/lib/plugin";
 
 type Pending = { file: NotesFile; from: string; live?: string };
@@ -20,12 +22,10 @@ type Pending = { file: NotesFile; from: string; live?: string };
 type View =
   | { kind: "library" }
   | { kind: "busy"; label: string; progress: ImportProgress | null }
-  | { kind: "editor"; project: Project; warnings: string[] };
+  | { kind: "editor"; project: Project; warnings: string[] }
+  | { kind: "journal"; id: string };
 
 const ACCEPT = "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus";
-
-const formatSize = (bytes: number) =>
-  bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 export default function Home() {
   const engineRef = useRef<Engine | null>(null);
@@ -35,7 +35,6 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const folderRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLInputElement>(null);
   // Notes from a share link or a .stemnotes file, waiting for their audio.
   // `live` is the key when they came from a live link: the session then joins it.
@@ -114,26 +113,19 @@ export default function Home() {
     };
   }, [refresh]);
 
-  // React doesn't know the non-standard `webkitdirectory` attribute, so set it directly.
-  useEffect(() => {
-    folderRef.current?.setAttribute("webkitdirectory", "");
-  }, []);
-
-  const startImport = async ({ files, folderName }: Gathered) => {
+  const startImport = async (gathered: Gathered) => {
     setError(null);
+    // One audio file per session now. Anything extra is left out, and we say so.
+    const files = gathered.files.slice(0, 1);
+    const extra = gathered.files.length - files.length;
     if (!files.length) {
       setError("No audio files found. Stem Notes reads WAV, AIFF, FLAC, MP3, M4A, OGG and Opus.");
       return;
     }
-    if (files.length > MAX_STEMS) {
-      setError(`Found ${files.length} audio files. A session can have up to ${MAX_STEMS} stems, so nothing was imported.`);
-      return;
-    }
-    const projectName =
-      folderName ?? (files.length === 1 ? files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() : "new session");
+    const projectName = files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "new session";
     const abort = new AbortController();
     abortRef.current = abort;
-    const label = files.length === 1 ? `Importing ${files[0].name}` : `Importing ${files.length} stems`;
+    const label = `Importing ${files[0].name}`;
     setView({ kind: "busy", label, progress: null });
     try {
       const result = await importStems(files, {
@@ -144,8 +136,7 @@ export default function Home() {
       });
       if (abort.signal.aborted) throw new CancelledError();
       const warnings: string[] = [];
-      if (result.shortStems.length)
-        warnings.push(`These stems are shorter than the rest, so check they were bounced from the same start: ${result.shortStems.join(", ")}.`);
+      if (extra > 0) warnings.push(`You added ${extra + 1} audio files. Stem Notes works on one file at a time, so only ${files[0].name} was opened.`);
       const { project } = result;
       if (result.memoryWarning) warnings.push(result.memoryWarning);
       const merged = takePending(project);
@@ -171,21 +162,13 @@ export default function Home() {
     abortRef.current = abort;
     try {
       setView({ kind: "busy", label: "Opening", progress: null });
-      const found = await loadProject(id);
-      if (!found) throw new Error("missing");
-      const buffers = await openStems(found.project, found.audio, {
-        engine: engine(),
+      const project = await openAudioSession(id, engine(), {
         signal: abort.signal,
-        onProgress: (progress) => setView({ kind: "busy", label: `Opening ${found.project.name}`, progress }),
+        onProgress: (progress, name) => setView({ kind: "busy", label: `Opening ${name}`, progress }),
       });
-      engine().load(found.project.stems.map((s) => ({ ...s, buffer: buffers.get(s.id)! })));
-      // A missing or unreadable reference shouldn't stop the session opening.
-      const ref = found.project.reference;
-      const refBuffer = await openReference(found.project, found.audio, engine()).catch(() => null);
-      if (ref && refBuffer) engine().setReference(refBuffer, matchGainDb(found.project.mix.integrated, ref.integrated));
-      const merged = takePending(found.project);
-      if (merged) await saveProject(found.project);
-      setView({ kind: "editor", project: found.project, warnings: merged ? [merged] : [] });
+      const merged = takePending(project);
+      if (merged) await saveProject(project);
+      setView({ kind: "editor", project, warnings: merged ? [merged] : [] });
     } catch (e) {
       if (!(e instanceof CancelledError)) {
         console.error(e);
@@ -202,6 +185,21 @@ export default function Home() {
     await deleteProject(p.id);
     void refresh();
   };
+
+  if (view.kind === "journal") {
+    return (
+      <JournalView
+        key={view.id}
+        id={view.id}
+        engine={engine()}
+        onClose={() => {
+          engine().pause();
+          setView({ kind: "library" });
+          void refresh();
+        }}
+      />
+    );
+  }
 
   if (view.kind === "editor") {
     return (
@@ -250,24 +248,24 @@ export default function Home() {
         <a className="home-link" href="https://jnsy.studio">
           ← jnsy.studio
         </a>
-        <h1>Stem Notes</h1>
-        <p className="muted">Timestamped notes on your mixes and stems. Audio never leaves your browser. Live links share notes encrypted, so our server can&apos;t read them.</p>
+        <h1>Creative journal</h1>
+        <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser and never leaves it.</p>
       </header>
+
+      <JournalList getEngine={engine} onOpen={(id) => setView({ kind: "journal", id })} />
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
 
       {view.kind === "busy" ? (
         <ImportPanel label={view.label} progress={view.progress} onCancel={() => abortRef.current?.abort()} />
-      ) : (
+      ) : pending ? (
+        // Only shown when someone opens a share or live link and needs to add the audio it belongs to.
         <div className="drop-wrap">
           <button type="button" className={`drop${dragging ? " over" : ""}`} onClick={() => fileRef.current?.click()}>
-            <span className="drop-title">Drop a mix or a folder of stems here</span>
-            <span className="muted">or click to choose files · WAV, AIFF, FLAC, MP3 · up to {MAX_STEMS} stems</span>
+            <span className="drop-title">Just add notes to an audio file</span>
+            <span className="muted">or click to choose a file · WAV, AIFF, FLAC, MP3</span>
           </button>
           <span className="drop-links">
-            <button type="button" className="link" onClick={() => folderRef.current?.click()}>
-              Choose a folder
-            </button>
             <button type="button" className="link" onClick={() => notesRef.current?.click()}>
               Open a .stemnotes file
             </button>
@@ -276,24 +274,13 @@ export default function Home() {
             </a>
           </span>
         </div>
-      )}
+      ) : null}
       <input
         ref={fileRef}
         type="file"
         accept={ACCEPT}
-        multiple
         hidden
         data-testid="file-input"
-        onChange={(e) => {
-          const g = e.target.files ? gatherPicked(e.target.files) : null;
-          e.target.value = "";
-          if (g) void startImport({ ...g, folderName: null });
-        }}
-      />
-      <input
-        ref={folderRef}
-        type="file"
-        hidden
         onChange={(e) => {
           const g = e.target.files ? gatherPicked(e.target.files) : null;
           e.target.value = "";
@@ -316,14 +303,14 @@ export default function Home() {
 
       {projects && projects.length > 0 && (
         <section className="recent">
-          <h2>Recent</h2>
+          <h2>Earlier audio sessions</h2>
           <ul>
             {projects.map((p) => (
               <li key={p.id}>
                 <button type="button" className="recent-open" onClick={() => void openProject(p.id)} disabled={busy}>
                   <span className="recent-name">{p.name}</span>
                   <span className="muted">
-                    {p.stemCount} {p.stemCount === 1 ? "stem" : "stems"} · {formatSize(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
+                    {formatBytes(p.size)} · {formatTime(p.duration)} · {p.noteCount}{" "}
                     {p.noteCount === 1 ? "note" : "notes"} · {new Date(p.updatedAt).toLocaleDateString()}
                   </span>
                 </button>

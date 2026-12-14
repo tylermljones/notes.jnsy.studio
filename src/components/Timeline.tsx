@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bandColour, bandReferences, type Analysis } from "@/lib/dsp";
 import type { Note, Stem } from "@/lib/db";
 import { formatTime } from "@/lib/engine";
-import { clampVolumeDb, KIND_COLOURS, STEM_KINDS } from "@/lib/stems";
 import { centreOn, follow, isZoomed, panBy, rulerStep, zoomAround, type Range, type View } from "@/lib/view";
 
 /** Loudness scale: waveform height is plotted in LUFS, so the reference lines read directly against it. */
@@ -13,11 +12,7 @@ const SCALE_TOP = 0;
 const LUFS_LINES = [-6, -9, -14, -23];
 const COLOUR_SPREAD = 1;
 export const MIX_HEIGHT = 200;
-export const STEM_HEIGHT = 56;
 const MIX_PAD = 6;
-const STEM_PAD = 3;
-/** Lanes beyond this scroll inside the panel. */
-const VISIBLE_STEMS = 8;
 
 /** "mix" or a stem id. */
 export type LaneId = string;
@@ -115,8 +110,6 @@ type Props = {
   selection: Selection | null;
   activeNoteId: string | null;
   focusedLane: LaneId | null;
-  collapsed: boolean;
-  audible: Set<string>;
   /** The part of the track on screen. */
   view: View;
   onView: (v: View) => void;
@@ -127,10 +120,6 @@ type Props = {
   onSelect: (s: Selection | null) => void;
   onNoteClick: (id: string) => void;
   onFocusLane: (lane: LaneId) => void;
-  onToggleCollapsed: () => void;
-  onStemChange: (id: string, patch: Partial<Stem>) => void;
-  onToggleMute: (id: string) => void;
-  onToggleSolo: (id: string) => void;
 };
 
 /**
@@ -138,7 +127,7 @@ type Props = {
  * Lanes only draw.
  */
 export function Timeline(props: Props) {
-  const { mix, stems, duration, notes, getTime, selection, activeNoteId, focusedLane, collapsed, audible, view, loop } = props;
+  const { mix, stems, duration, notes, getTime, selection, activeNoteId, focusedLane, view, loop } = props;
   const bodyRef = useRef<HTMLDivElement>(null);
   const mixAreaRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
@@ -283,17 +272,12 @@ export function Timeline(props: Props) {
   return (
     <div className={`tl${props.onReference ? " on-reference" : ""}`}>
       <div className="tl-bar">
-        <span className="tl-caption" title="The mix lane is the sum of the stems, not the mastered bounce">
-          mix (sum of stems)
+        <span className="tl-caption" title="Loudness is measured on this file">
+          waveform
         </span>
         {zoomed && (
           <button type="button" className="link tl-fit" onClick={() => props.onView({ start: 0, end: duration })}>
             show whole track
-          </button>
-        )}
-        {stems.length > 0 && (
-          <button type="button" className="link tl-collapse" aria-pressed={collapsed} onClick={props.onToggleCollapsed}>
-            {collapsed ? `show ${stems.length} ${stems.length === 1 ? "stem" : "stems"}` : "collapse stems"}
           </button>
         )}
       </div>
@@ -321,7 +305,7 @@ export function Timeline(props: Props) {
             {...laneHandlers(MIX)}
           >
             <WaveLane analysis={mix} colourRefs={mixRefs} pad={MIX_PAD} view={view} />
-            {/* Short ticks for stem notes, so they stay visible when stems are collapsed. */}
+            {/* Older sessions can have notes on a stem: they show here as short ticks. */}
             {stemNotes.map(({ n, num }) => (
               <button
                 key={n.id}
@@ -337,42 +321,6 @@ export function Timeline(props: Props) {
             ))}
           </div>
         </div>
-
-        {!collapsed && stems.length > 0 && (
-          <div className="tl-stems" style={{ maxHeight: VISIBLE_STEMS * STEM_HEIGHT }}>
-            {stems.map((s) => (
-              <div key={s.id} className={`tl-row tl-stem${focusedLane === s.id ? " focused" : ""}`} style={{ height: STEM_HEIGHT }} data-stem={s.name}>
-                <StemHeader
-                  stem={s}
-                  audible={audible.has(s.id)}
-                  onStemChange={props.onStemChange}
-                  onToggleMute={props.onToggleMute}
-                  onToggleSolo={props.onToggleSolo}
-                  onFocusLane={props.onFocusLane}
-                />
-                <div className={`wave-area${audible.has(s.id) ? "" : " inaudible"}`} data-lane={s.id} {...laneHandlers(s.id)}>
-                  <WaveLane analysis={s.analysis} colourRefs={mixRefs} faint pad={STEM_PAD} view={view} />
-                  {stemNotes
-                    .filter(({ n }) => n.stemId === s.id)
-                    .map(({ n, num }) => (
-                      <button
-                        key={n.id}
-                        data-note
-                        type="button"
-                        className={`${noteClass(n)} in-lane`}
-                        style={noteStyle(n)}
-                        onClick={() => props.onNoteClick(n.id)}
-                        title={noteTitle(n, s.name)}
-                        aria-label={`Note ${num} on ${s.name} at ${formatTime(n.start)}`}
-                      >
-                        <span className="wave-note-tab">{num}</span>
-                      </button>
-                    ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
 
         <div className="tl-overlay" style={{ left: box.left, top: box.top, width: box.width }}>
           {loopStyle && <div className="wave-loop" data-testid="loop-band" style={loopStyle} />}
@@ -416,97 +364,6 @@ export function Timeline(props: Props) {
   );
 }
 
-const fmtDb = (v: number) => (isFinite(v) ? v.toFixed(1).replace("-", "−") : "−∞");
-
-function StemHeader({
-  stem,
-  audible,
-  onStemChange,
-  onToggleMute,
-  onToggleSolo,
-  onFocusLane,
-}: { stem: Stem; audible: boolean } & Pick<Props, "onStemChange" | "onToggleMute" | "onToggleSolo" | "onFocusLane">) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(stem.name);
-  const commit = () => {
-    const name = draft.trim();
-    if (name) onStemChange(stem.id, { name });
-    setEditing(false);
-  };
-  const a = stem.analysis;
-  return (
-    <div
-      className="stem-head"
-      title={`${stem.name}: ${fmtDb(a.integrated)} LUFS integrated · ${fmtDb(a.samplePeakDb)} dBFS sample peak${audible ? "" : " · not audible"}`}
-      onPointerDown={() => onFocusLane(stem.id)}
-    >
-      <div className="stem-head-row">
-        <select
-          className="kind-chip"
-          aria-label={`Kind of ${stem.name}`}
-          value={stem.kind}
-          style={{ background: KIND_COLOURS[stem.kind] }}
-          onChange={(e) => onStemChange(stem.id, { kind: e.target.value as Stem["kind"] })}
-        >
-          {STEM_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </select>
-        {editing ? (
-          <input
-            className="stem-name-input"
-            type="text"
-            value={draft}
-            autoFocus
-            aria-label="Stem name"
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commit();
-              else if (e.key === "Escape") {
-                setDraft(stem.name);
-                setEditing(false);
-              }
-            }}
-          />
-        ) : (
-          <span
-            className="stem-name"
-            onDoubleClick={() => {
-              setDraft(stem.name);
-              setEditing(true);
-            }}
-          >
-            {stem.name}
-          </span>
-        )}
-      </div>
-      <div className="stem-head-row">
-        <button type="button" className="ms mute" aria-pressed={stem.muted} aria-label={`Mute ${stem.name}`} onClick={() => onToggleMute(stem.id)}>
-          M
-        </button>
-        <button type="button" className="ms solo" aria-pressed={stem.soloed} aria-label={`Solo ${stem.name}`} onClick={() => onToggleSolo(stem.id)}>
-          S
-        </button>
-        <input
-          className="vol"
-          type="range"
-          min={-60}
-          max={6}
-          step={0.5}
-          value={stem.volumeDb}
-          aria-label={`Volume of ${stem.name}`}
-          aria-valuetext={`${fmtDb(stem.volumeDb)} dB`}
-          title={`${fmtDb(stem.volumeDb)} dB · double-click to reset`}
-          onChange={(e) => onStemChange(stem.id, { volumeDb: clampVolumeDb(Number(e.target.value)) })}
-          onDoubleClick={() => onStemChange(stem.id, { volumeDb: 0 })}
-        />
-      </div>
-    </div>
-  );
-}
 
 /** A thin strip for the whole track, with the visible part marked. Click or drag to move around. */
 function Overview({ view, duration, onView }: { view: View; duration: number; onView: (v: View) => void }) {

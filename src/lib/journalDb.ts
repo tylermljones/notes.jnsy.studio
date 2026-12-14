@@ -1,0 +1,89 @@
+import { deleteProject, getDb } from "./db.ts";
+import { fileKey, type Journal, type JournalType, type StageId } from "./journal.ts";
+
+export type JournalSummary = { id: string; name: string; type: JournalType; updatedAt: number; lastStage: StageId; size: number };
+
+/** The browser has no room left for what we tried to save. */
+export class StorageFullError extends Error {
+  constructor() {
+    super("Your browser has no room left. Export this journal or free some space.");
+  }
+}
+
+async function guard<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "QuotaExceededError") throw new StorageFullError();
+    throw e;
+  }
+}
+
+// Every key that starts with `${journalId}/`. ￿ sorts after any character a UUID can contain.
+const journalFileRange = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/￿`);
+
+export const saveJournal = (j: Journal) => guard(async () => void (await (await getDb()).put("journals", j)));
+
+export async function loadJournal(id: string): Promise<Journal | null> {
+  return (await (await getDb()).get("journals", id)) ?? null;
+}
+
+export async function listJournals(): Promise<JournalSummary[]> {
+  const d = await getDb();
+  const tx = d.transaction(["journals", "files", "audio"]);
+  const all = await tx.objectStore("journals").index("updatedAt").getAll();
+  const files = new Map<string, number>();
+  let cursor = await tx.objectStore("files").openCursor();
+  while (cursor) {
+    const id = cursor.key.split("/")[0];
+    files.set(id, (files.get(id) ?? 0) + cursor.value.size);
+    cursor = await cursor.continue();
+  }
+  const audio = new Map<string, number>();
+  let ac = await tx.objectStore("audio").openCursor();
+  while (ac) {
+    const id = ac.key.split("/")[0];
+    audio.set(id, (audio.get(id) ?? 0) + ac.value.size);
+    ac = await ac.continue();
+  }
+  await tx.done;
+  return all.reverse().map((j) => ({
+    id: j.id,
+    name: j.name,
+    type: j.type,
+    updatedAt: j.updatedAt,
+    lastStage: j.lastStage,
+    size: (files.get(j.id) ?? 0) + (j.draft?.sessionId ? (audio.get(j.draft.sessionId) ?? 0) : 0),
+  }));
+}
+
+export async function deleteJournal(id: string): Promise<void> {
+  const d = await getDb();
+  const j = await d.get("journals", id);
+  const tx = d.transaction(["journals", "files"], "readwrite");
+  await Promise.all([tx.objectStore("journals").delete(id), tx.objectStore("files").delete(journalFileRange(id)), tx.done]);
+  if (j?.draft?.sessionId) await deleteProject(j.draft.sessionId);
+}
+
+export const putFile = (journalId: string, slot: string, blob: Blob) =>
+  guard(async () => void (await (await getDb()).put("files", blob, fileKey(journalId, slot))));
+
+export async function getFile(journalId: string, slot: string): Promise<Blob | null> {
+  return (await (await getDb()).get("files", fileKey(journalId, slot))) ?? null;
+}
+
+export async function deleteFile(journalId: string, slot: string): Promise<void> {
+  await (await getDb()).delete("files", fileKey(journalId, slot));
+}
+
+/** Every stored file of a journal, by slot (`draft`, `taste/<id>` and so on). */
+export async function listFiles(journalId: string): Promise<Map<string, Blob>> {
+  const d = await getDb();
+  const out = new Map<string, Blob>();
+  let cursor = await d.transaction("files").store.openCursor(journalFileRange(journalId));
+  while (cursor) {
+    out.set(cursor.key.slice(journalId.length + 1), cursor.value);
+    cursor = await cursor.continue();
+  }
+  return out;
+}

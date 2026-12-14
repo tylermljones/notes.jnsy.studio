@@ -55,3 +55,6 @@ export async function dropFiles(page: Page, files: { name: string; data: Buffer 
   );
 }
 
+
+/** One short song, for tests that need an audio file. */
+export const SONG = { name: "Song.wav", data: wav(3, [sin(220, 0.4), sin(330, 0.3)]) };
