@@ -21,7 +21,8 @@ export type LinkPreviewData = {
   image?: { type: string; data: string };
 };
 
-const PAGE_BYTES = 512 * 1024;
+// Pinterest puts its preview tags about 1.4 MB into the page, so read generously. Still capped, and the 6 second limit applies.
+const PAGE_BYTES = 2.5 * 1024 * 1024;
 const IMAGE_BYTES = 1_500_000;
 const TIMEOUT_MS = 6000;
 const MAX_REDIRECTS = 4;
