@@ -8,6 +8,7 @@ import { formatTime, type Engine, type Listening } from "@/lib/engine";
 import { analyseReference } from "@/lib/importStems";
 import { fullView, zoomAround, type Range, type View } from "@/lib/view";
 import { mergeNotes, type NotesFile } from "@/lib/exchange";
+import { AUDIO_ACCEPT } from "@/lib/stems";
 import { ShareMenu } from "./ShareMenu";
 import { useLiveSync } from "./useLiveSync";
 import { endLive, type LiveStatus } from "@/lib/liveSync";
@@ -355,7 +356,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
           <input
             ref={refInput}
             type="file"
-            accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus"
+            accept={AUDIO_ACCEPT}
             hidden
             data-testid="reference-input"
             onChange={(e) => {

@@ -5,6 +5,7 @@ import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
 import { AuditStage } from "./AuditStage";
+import { downloadBlob } from "@/lib/download";
 import { exportJournal } from "@/lib/journalBackup";
 import { BriefStage } from "./BriefStage";
 import { DraftStage } from "./DraftStage";
@@ -58,12 +59,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
           onClick={async () => {
             await flush();
             const { blob, fileName } = await exportJournal(id);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = fileName;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            downloadBlob(blob, fileName);
           }}
         >
           Export journal

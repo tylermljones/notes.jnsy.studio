@@ -5,6 +5,7 @@ import { CancelledError } from "@/lib/analyzeFile";
 import { addDraft, removeDraft } from "@/lib/draft";
 import { toolsFor } from "@/lib/journal";
 import { formatBytes } from "@/lib/format";
+import { AUDIO_FORMATS_LABEL } from "@/lib/stems";
 import type { AudioStageProps } from "./stage";
 
 /** One upload slot for the first iteration. */
@@ -88,7 +89,7 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
         showSlot && (
           <button type="button" className="drop small" onClick={() => fileRef.current?.click()}>
             <span className="drop-title">{tools.draftLabel}</span>
-            <span className="muted">{tools.waveformAudit ? "WAV, AIFF, FLAC, MP3, M4A, OGG or Opus" : "Any file. One draft at a time."}</span>
+            <span className="muted">{tools.waveformAudit ? AUDIO_FORMATS_LABEL : "Any file. One draft at a time."}</span>
           </button>
         )
       )}

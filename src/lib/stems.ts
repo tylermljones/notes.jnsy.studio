@@ -18,6 +18,11 @@ export const KIND_COLOURS: Record<StemKind, string> = {
 };
 
 export const AUDIO_EXTENSIONS = ["wav", "aif", "aiff", "flac", "mp3", "m4a", "ogg", "opus"];
+/** For a file input's `accept`: browsers match by type or by extension, so list both. */
+export const AUDIO_ACCEPT = `audio/*,${AUDIO_EXTENSIONS.map((e) => `.${e}`).join(",")}`;
+/** The formats in words, for hints and error messages. Keep in step with AUDIO_EXTENSIONS. */
+export const AUDIO_FORMATS_LABEL = "WAV, AIFF, FLAC, MP3, M4A, OGG or Opus";
+export const NOT_AUDIO_MESSAGE = `That isn't an audio file. Use ${AUDIO_FORMATS_LABEL}.`;
 export const MAX_STEMS = 16;
 
 /** Audio by extension, skipping dotfiles such as macOS `._foo.wav` resource forks. */

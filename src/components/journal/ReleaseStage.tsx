@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { matchGainDb } from "@/lib/dsp";
 import { formatBytes } from "@/lib/format";
 import { analyseReference } from "@/lib/importStems";
-import { isAudioFileName } from "@/lib/stems";
+import { AUDIO_FORMATS_LABEL, isAudioFileName, NOT_AUDIO_MESSAGE } from "@/lib/stems";
 import { toolsFor, type FileRef } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
 import { MediaBoard } from "./MediaBoard";
@@ -101,7 +101,7 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
   const take = async (file: File) => {
     setMessage(null);
     if (tools.waveformAudit && !isAudioFileName(file.name)) {
-      setMessage("That isn't an audio file. Use WAV, AIFF, FLAC, MP3, M4A, OGG or Opus.");
+      setMessage(NOT_AUDIO_MESSAGE);
       return;
     }
     setBusy(true);
@@ -158,7 +158,7 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
       ) : (
         <button type="button" className="drop small" disabled={busy} onClick={() => fileRef.current?.click()}>
           <span className="drop-title">Drop the final version</span>
-          <span className="muted">{tools.waveformAudit ? "WAV, AIFF, FLAC, MP3, M4A, OGG or Opus" : "Any file"}</span>
+          <span className="muted">{tools.waveformAudit ? AUDIO_FORMATS_LABEL : "Any file"}</span>
         </button>
       )}
       <input
