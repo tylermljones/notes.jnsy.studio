@@ -213,10 +213,10 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
         items={journal.releaseItems ?? []}
         onItems={(fn) => update((j) => ({ ...j, lastStage: "release", releaseItems: fn(j.releaseItems ?? []) }))}
         slotPrefix="release"
-        intro="Proof it shipped: screenshots, screen recordings, and links to where it went live."
+        intro="Proof it shipped: screenshots, screen recordings, audio, PDFs, and links to where it went live."
         allowVideo
         testId="release-file-input"
-        refusal="Only images, screen recordings and links go here."
+        refusal="Only images, screen recordings, audio, PDFs and links go here."
       />
 
       <NotesField

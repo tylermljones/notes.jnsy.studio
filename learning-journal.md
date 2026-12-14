@@ -131,3 +131,25 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Container file:* a file that holds a description plus several other files, like a zip but simpler.
 
 **Your step.** Open a journal, work it from brief to release, and tell me what feels clumsy. The look is untouched from Stem Notes, so the new pages are the part to judge. I can't see or hear the page, so spacing and colour are your call.
+
+## 2026-12-14 · Players and previews on the mood board
+
+**What we built.** Links on the mood board and release board now show what they point to. YouTube, Vimeo, Spotify, SoundCloud and Figma links turn into a card with a thumbnail and a play button, and the player opens in place when you click. Any other link gets the page's title, site name and preview picture. You can also drop audio files and PDFs onto either board. Audio plays in a small player, and PDFs show in a viewer with an "open in a new tab" link.
+
+**Why it needed a server.** A browser won't let one website read another's page. So when you add a link, our own server fetches the page's title and picture (the "preview"), and the picture is then stored in your browser like any image you drop in. The link appears straight away, and the preview fills in a moment later. If a site refuses, the link stays a plain link.
+
+**What went wrong, and how we fixed it.**
+
+- *A fetch-anything route is risky.* Someone could ask it to fetch addresses inside our own network. That's called SSRF (making a server request things on the attacker's behalf). The route only fetches public web addresses on normal ports, checks every address a name resolves to at the moment it connects, re-checks every redirect, and caps time and size. Tests cover the blocked address ranges.
+- *YouTube returned nothing.* Its pages don't carry preview tags for outside visitors. YouTube has an official lookup for this (oEmbed: a standard way to ask a site for a link's title and picture), so we use that.
+- *Bandcamp turned our server away.* It served a "Client Challenge" bot check instead of the page. We didn't try to dodge it. Bandcamp links work as plain links, and the player will appear whenever Bandcamp does let the page through.
+- *The security policy blocked every player.* The site only allowed frames from itself. We added the five player hosts to the policy and nothing else.
+- *Cheap trick avoided for PDFs.* A backup file could claim a stored file is a web page. PDFs are always re-labelled as PDFs before they're shown.
+
+**New concepts.**
+
+- *iframe:* a window on a page that shows another page inside it.
+- *CSP (Content Security Policy):* a list the browser enforces of where a page may load things from.
+- *Referrer:* the "I came from this site" hint browsers send. YouTube refuses to play if it gets none, so the player frames send a minimal one.
+
+**Your step.** Paste a few links you really use and see which ones preview well. I haven't seen Pinterest pins with a real pin address, Figma with a real file, or Bandcamp working, so those are worth trying. Take a screenshot (Win + Shift + S) of a mood board showing a few players and thumbnails.

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { EMBED_HOSTS } from "./src/lib/embeds.ts";
 
 // Security headers for every page and the live link API. Kept here (not vercel.json) so `next start`
 // in the browser tests sends exactly what the live site does.
@@ -11,6 +12,8 @@ const csp = [
   "connect-src 'self' blob: data:",
   "worker-src 'self' blob:",
   "font-src 'self'",
+  // Players for pasted links (see src/lib/embeds.ts), and blob: for PDFs shown from the browser's own storage.
+  `frame-src ${EMBED_HOSTS.join(" ")} blob:`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
