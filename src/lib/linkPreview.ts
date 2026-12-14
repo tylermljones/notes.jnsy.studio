@@ -19,6 +19,10 @@ export type LinkPreviewData = {
   bandcamp?: string;
   /** The page's preview picture, base64. */
   image?: { type: string; data: string };
+  /** Pinterest boards only: the pictures of a few recent pins, to build a collage from. */
+  images?: { type: string; data: string }[];
+  /** Pinterest boards only: how many pins the board has. */
+  pins?: number;
 };
 
 // Pinterest puts its preview tags about 1.4 MB into the page, so read generously. Still capped, and the 6 second limit applies.
@@ -201,7 +205,7 @@ const tidy = (s: string | undefined, max: number) => {
 };
 
 /** The meta tags we care about, from the start of a page. */
-export function readMeta(html: string, base: string): { title?: string; site?: string; image?: string; bandcamp?: string } {
+export function readMeta(html: string, base: string): { title?: string; site?: string; image?: string; bandcamp?: string; pins?: number } {
   const meta = new Map<string, string>();
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
     const attrs: Record<string, string> = {};
@@ -223,12 +227,59 @@ export function readMeta(html: string, base: string): { title?: string; site?: s
     }
   }
   const video = decodeEntities(meta.get("og:video:secure_url") ?? meta.get("og:video") ?? "");
+  const pins = Number(meta.get("pinterestapp:pins"));
   return {
+    pins: Number.isInteger(pins) && pins >= 0 && pins < 10_000_000 ? pins : undefined,
     title: tidy(meta.get("og:title") ?? meta.get("twitter:title") ?? pageTitle, 200),
     site: tidy(meta.get("og:site_name"), 80),
     image,
     bandcamp: video.startsWith("https://bandcamp.com/EmbeddedPlayer/") ? video : undefined,
   };
+}
+
+// ---- Pinterest boards ----
+
+const NOT_A_BOARD = new Set(["pin", "ideas", "search", "today", "explore", "business", "settings", "about", "topics", "video", "watch", "news_hub", "_"]);
+
+/** The public feed address for a Pinterest board link (pinterest.com/<user>/<board>/), or null if it isn't one. */
+export function pinterestBoardFeed(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)pinterest\.[a-z]{2,3}(\.[a-z]{2})?$/i.test(u.hostname)) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (parts.length !== 2 || NOT_A_BOARD.has(parts[0].toLowerCase())) return null;
+  const board = parts[1].replace(/\.rss$/i, "");
+  if (!parts.every((p) => /^[A-Za-z0-9%._~-]+$/.test(p)) || !board) return null;
+  return `https://www.pinterest.com/${parts[0]}/${board}.rss`;
+}
+
+/** The board's name and the pictures of its recent pins, from its feed. Only Pinterest's own picture host is accepted. */
+export function readBoardFeed(xml: string): { title?: string; images: string[] } {
+  const cdata = (s: string) => s.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1");
+  const head = xml.split(/<item>/i)[0];
+  const title = tidy(cdata(head.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? ""), 120);
+  const images: string[] = [];
+  for (const m of xml.matchAll(/(?:<|&lt;)img\s+src=(?:&quot;|")(https:\/\/i\.pinimg\.com\/[A-Za-z0-9/_.-]+)(?:&quot;|")/gi)) {
+    // The feed gives small 236 pixel pictures. The 474 size is the next one up and looks better in a collage.
+    const url = m[1].replace("/236x/", "/474x/");
+    if (!images.includes(url)) images.push(url);
+  }
+  return { title, images };
+}
+
+async function fetchImage(url: string, max: number): Promise<{ type: string; data: string } | undefined> {
+  try {
+    const { reply } = await get(url, "image/*", max, false);
+    const type = String(reply.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    if (IMAGE_TYPES.includes(type) && reply.body.length > 0) return { type, data: reply.body.toString("base64") };
+  } catch {
+    /* a missing picture just leaves a gap in the collage */
+  }
+  return undefined;
 }
 
 /** YouTube doesn't put preview tags on its pages for outside visitors, but it has an official lookup for exactly this. */
@@ -244,26 +295,39 @@ async function youtubeMeta(url: string): Promise<{ title?: string; site?: string
 
 /** Title, site name, preview picture and (for Bandcamp) player address for a link. Throws if the page can't be read at all. */
 export async function buildPreview(url: string): Promise<LinkPreviewData> {
-  let meta: { title?: string; site?: string; image?: string; bandcamp?: string };
+  const feed = pinterestBoardFeed(url);
+  let meta: { title?: string; site?: string; image?: string; bandcamp?: string; pins?: number };
   if (embedFor(url)?.provider === "youtube") {
     meta = await youtubeMeta(url);
   } else {
-    const { reply, url: finalUrl } = await get(url, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", PAGE_BYTES, true);
-    const type = String(reply.headers["content-type"] ?? "").toLowerCase();
-    if (!type.includes("html")) throw new Error("That isn't a web page.");
-    meta = readMeta(reply.body.toString("utf8"), finalUrl.toString());
-  }
-  const out: LinkPreviewData = { title: meta.title, site: meta.site, bandcamp: meta.bandcamp };
-  if (meta.image) {
     try {
-      const picture = await get(meta.image, "image/*", IMAGE_BYTES, false);
-      const imageType = String(picture.reply.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-      if (IMAGE_TYPES.includes(imageType) && picture.reply.body.length > 0) {
-        out.image = { type: imageType, data: picture.reply.body.toString("base64") };
-      }
-    } catch {
-      /* no picture is fine */
+      const { reply, url: finalUrl } = await get(url, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", PAGE_BYTES, true);
+      const type = String(reply.headers["content-type"] ?? "").toLowerCase();
+      if (!type.includes("html")) throw new Error("That isn't a web page.");
+      meta = readMeta(reply.body.toString("utf8"), finalUrl.toString());
+    } catch (e) {
+      // A board can still be built from its feed even if the page itself can't be read.
+      if (!feed) throw e;
+      meta = {};
     }
   }
+  const out: LinkPreviewData = { title: meta.title, site: meta.site, bandcamp: meta.bandcamp, pins: meta.pins };
+
+  if (feed) {
+    try {
+      const { reply } = await get(feed, "application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.5", 1024 * 1024, true);
+      const board = readBoardFeed(reply.body.toString("utf8"));
+      if (board.title) out.title = board.title;
+      out.site = "Pinterest";
+      const pictures = await Promise.all(board.images.slice(0, 4).map((u) => fetchImage(u, 600_000)));
+      const found = pictures.filter((p): p is { type: string; data: string } => !!p);
+      if (found.length >= 2) out.images = found;
+    } catch {
+      /* no feed (a private board, say): fall back to the page's own picture below */
+    }
+  }
+
+  if (!out.images && meta.image) out.image = await fetchImage(meta.image, IMAGE_BYTES);
+  if (!out.title && !out.image && !out.images && !out.site) throw new Error("Nothing to show for that page.");
   return out;
 }

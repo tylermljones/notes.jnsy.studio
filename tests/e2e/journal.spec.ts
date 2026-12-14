@@ -139,6 +139,31 @@ test("a YouTube link gets a thumbnail and plays inside the journal only when ask
   expect(errors).toEqual([]);
 });
 
+test("a Pinterest board link becomes a collage card with its pin count", async ({ page }) => {
+  const errors = watchErrors(page);
+  const pic = { type: "image/png", data: PNG.toString("base64") };
+  await page.route("**/api/preview*", (route) =>
+    route.fulfill({ json: { title: "taste-brain", site: "Pinterest", pins: 62, images: [pic, pic, pic, pic] } }),
+  );
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("https://nz.pinterest.com/someone/taste-brain/");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  await expect(taste.getByRole("link", { name: "taste-brain", exact: true })).toBeVisible();
+  await expect(taste.locator(".taste-host")).toContainText("Pinterest · 62 pins · nz.pinterest.com");
+  // The pictures are joined into one JPEG and stored like any other preview picture.
+  const thumb = taste.locator("a.taste-thumb img");
+  await expect(thumb).toBeVisible();
+  const size = await thumb.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]);
+  expect(size).toEqual([640, 480]);
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.locator("#stage-taste a.taste-thumb img")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a link still works when no preview can be fetched", async ({ page }) => {
   await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "The site said 403." } }));
   await page.goto("/");
