@@ -303,8 +303,14 @@ export async function buildPreview(url: string): Promise<LinkPreviewData> {
     try {
       const { reply, url: finalUrl } = await get(url, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", PAGE_BYTES, true);
       const type = String(reply.headers["content-type"] ?? "").toLowerCase();
-      if (!type.includes("html")) throw new Error("That isn't a web page.");
-      meta = readMeta(reply.body.toString("utf8"), finalUrl.toString());
+      if (IMAGE_TYPES.some((t) => type.startsWith(t))) {
+        // A link straight to a picture (Google Images' "copy image address", say) is its own preview.
+        meta = { image: finalUrl.toString() };
+      } else if (!type.includes("html")) {
+        throw new Error("That isn't a web page.");
+      } else {
+        meta = readMeta(reply.body.toString("utf8"), finalUrl.toString());
+      }
     } catch (e) {
       // A board can still be built from its feed even if the page itself can't be read.
       if (!feed) throw e;
