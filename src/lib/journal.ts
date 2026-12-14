@@ -26,7 +26,7 @@ export const STAGES: { id: StageId; label: string; step: number }[] = [
 export type FileRef = { name: string; size: number; type: string; addedAt: number; sessionId?: string };
 
 /** What we learned about a link when it was added. The picture itself is stored as a file in the same slot as an image. */
-export type LinkPreview = { site?: string; hasImage?: boolean; /** A Bandcamp player address; checked again before it is shown. */ bandcamp?: string };
+export type LinkPreview = { site?: string; hasImage?: boolean; /** Pinterest boards: how many pins. */ pins?: number; /** A Bandcamp player address; checked again before it is shown. */ bandcamp?: string };
 
 export type TasteItem = {
   id: string;

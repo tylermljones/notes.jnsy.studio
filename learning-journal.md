@@ -153,3 +153,24 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Referrer:* the "I came from this site" hint browsers send. YouTube refuses to play if it gets none, so the player frames send a minimal one.
 
 **Your step.** Paste a few links you really use and see which ones preview well. I haven't seen Pinterest pins with a real pin address, Figma with a real file, or Bandcamp working, so those are worth trying. Take a screenshot (Win + Shift + S) of a mood board showing a few players and thumbnails.
+
+## 2026-12-14 · Pinterest board cards
+
+**What we built.** A Pinterest board link now shows a collage card like Pinterest's own: one big picture on the left, a stack of smaller ones on the right, then the board's name and pin count. Single pins and other links work as before.
+
+**How it works.** Every public board has a feed (the board address with `.rss` on the end, a standard format sites use to list recent items). The server reads that feed, takes the pictures of the four most recent pins, and the browser joins them into one image on a canvas (a hidden drawing surface) and stores it like any other preview picture. The pin count comes from the board page itself.
+
+**What went wrong, and how we fixed it.**
+
+- *Board links showed nothing at all at first.* Pinterest's preview tags sit about 1.4 MB into a 1.5 MB page, and we only read the first 512 KB. The limit is now 2.5 MB.
+- *My first feed reader found no pictures.* The feed hides its HTML inside escaped text (`&lt;img` instead of `<img`), so the pattern never matched. A unit test caught it before it shipped.
+- *One undecodable picture could have sunk the whole collage.* Pictures that won't load are now left out, and the collage is built from the rest.
+
+**Limits worth knowing.** The collage shows the four newest pins, not the board's chosen cover. The feed is unofficial, so Pinterest could change it, and private boards have none. When that happens the card falls back to the page's single thumbnail.
+
+**New concepts.**
+
+- *RSS feed:* a public list of a site's recent items, meant for programs to read.
+- *Canvas:* a drawing area in the browser that code can paint pictures onto, then save as an image.
+
+**Your step.** Try a few of your own boards, including a private one, and take a screenshot (Win + Shift + S) of the board cards next to each other.

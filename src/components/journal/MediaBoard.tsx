@@ -17,20 +17,77 @@ const hostOf = (url: string) => {
 const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 const isAudio = (f: File) => f.type.startsWith("audio/") || isAudioFileName(f.name);
 
-type Preview = { title?: string; site?: string; bandcamp?: string; image?: Blob };
+type Preview = { title?: string; site?: string; bandcamp?: string; pins?: number; image?: Blob };
+
+const toBlob = (img: { type: string; data: string }) => new Blob([Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0))], { type: img.type });
+
+/** Lays a Pinterest board's pictures out like Pinterest's own board card: one big picture and a column of smaller ones. */
+async function decodePicture(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function composeCollage(pictures: Blob[]): Promise<Blob> {
+  const W = 640;
+  const H = 480;
+  const gap = 4;
+  // A picture that won't decode is left out rather than spoiling the whole collage.
+  const settled = await Promise.allSettled(pictures.map(decodePicture));
+  const bitmaps = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  if (bitmaps.length < 2) throw new Error("Too few pictures to join.");
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#f4f1ec";
+  ctx.fillRect(0, 0, W, H);
+  const bigW = Math.round(W * 0.66);
+  const sideX = bigW + gap;
+  const sideW = W - sideX;
+  const side = bitmaps.slice(1);
+  const cellH = (H - gap * (side.length - 1)) / side.length;
+  // Draw a picture to fill a box, cropping the overflow (like object-fit: cover).
+  const cover = (bm: HTMLImageElement, x: number, y: number, w: number, h: number) => {
+    const scale = Math.max(w / bm.naturalWidth, h / bm.naturalHeight);
+    const sw = w / scale;
+    const sh = h / scale;
+    ctx.drawImage(bm, (bm.naturalWidth - sw) / 2, (bm.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  };
+  cover(bitmaps[0], 0, 0, bigW, H);
+  side.forEach((bm, i) => cover(bm, sideX, i * (cellH + gap), sideW, cellH));
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("No collage."))), "image/jpeg", 0.85));
+}
 
 /** Asks our own server for a link's title and picture. Null when there is none; a link still works without one. */
 async function fetchPreview(url: string): Promise<Preview | null> {
   try {
     const res = await fetch(`/api/preview?url=${encodeURIComponent(url)}`);
     if (!res.ok) return null;
-    const d = (await res.json()) as { title?: string; site?: string; bandcamp?: string; image?: { type: string; data: string } };
+    const d = (await res.json()) as {
+      title?: string;
+      site?: string;
+      bandcamp?: string;
+      pins?: number;
+      image?: { type: string; data: string };
+      images?: { type: string; data: string }[];
+    };
     let image: Blob | undefined;
-    if (d.image) {
-      const bytes = Uint8Array.from(atob(d.image.data), (c) => c.charCodeAt(0));
-      image = new Blob([bytes], { type: d.image.type });
+    if (d.images && d.images.length >= 2) {
+      try {
+        image = await composeCollage(d.images.map(toBlob));
+      } catch {
+        /* fall through to the single picture */
+      }
     }
-    return { title: d.title, site: d.site, bandcamp: d.bandcamp, image };
+    if (!image && (d.image || d.images?.[0])) image = toBlob((d.image ?? d.images?.[0])!);
+    return { title: d.title, site: d.site, bandcamp: d.bandcamp, pins: d.pins, image };
   } catch {
     return null;
   }
@@ -131,7 +188,7 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
       onItems((list) =>
         list.map((t) =>
           t.id === id
-            ? { ...t, title: useTheirTitle && found.title ? found.title : t.title, preview: { site: found.site, hasImage, bandcamp: found.bandcamp } }
+            ? { ...t, title: useTheirTitle && found.title ? found.title : t.title, preview: { site: found.site, hasImage, bandcamp: found.bandcamp, pins: found.pins } }
             : t,
         ),
       );
@@ -311,6 +368,7 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
                 {t.kind === "link" && href && (
                   <span className="muted taste-host">
                     {t.preview?.site ? `${t.preview.site} · ` : ""}
+                    {t.preview?.pins !== undefined ? `${t.preview.pins} ${t.preview.pins === 1 ? "pin" : "pins"} · ` : ""}
                     {hostOf(href)}
                     {pending.has(t.id) ? " · getting preview…" : ""}
                   </span>
