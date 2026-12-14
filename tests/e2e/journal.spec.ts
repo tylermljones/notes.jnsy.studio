@@ -27,7 +27,7 @@ test("make a journal, fill the brief, and it survives a reload", async ({ page }
   await page.getByLabel("The idea").fill("A slow synth piece");
   await page.getByLabel("What I want").fill("Feels like leaving a city");
   // Tighten up is on the same page: no navigation needed.
-  await page.getByLabel("Mixdown notes, redirection, changes").fill("Less low end in the intro");
+  await page.getByLabel("Mixdown notes and changes").fill("Less low end in the intro");
 
   // The rail jumps to a section.
   await page.getByRole("navigation", { name: "Stages" }).getByRole("link", { name: "5 Tighten up" }).click();
@@ -40,7 +40,7 @@ test("make a journal, fill the brief, and it survives a reload", async ({ page }
   await expect(page.getByLabel("Inspiration")).toHaveValue("Empty motorway at 2am");
   await expect(page.getByLabel("The idea")).toHaveValue("A slow synth piece");
   await expect(page.getByLabel("What I want")).toHaveValue("Feels like leaving a city");
-  await expect(page.getByLabel("Mixdown notes, redirection, changes")).toHaveValue("Less low end in the intro");
+  await expect(page.getByLabel("Mixdown notes and changes")).toHaveValue("Less low end in the intro");
   expect(errors).toEqual([]);
 });
 
@@ -325,7 +325,7 @@ test("a music journal goes from brief to release on one page", async ({ page }) 
   await page.locator("#stage-assets").getByLabel("Why it's here").fill("Carries the mood");
   await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
   await expect(page.locator('#stage-audit .wave-area[data-lane="mix"]')).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Mixdown notes, redirection, changes").fill("Less low end");
+  await page.getByLabel("Mixdown notes and changes").fill("Less low end");
   await page.locator("#stage-release").getByTestId("final-file-input").setInputFiles({ name: SECOND_SONG.name, mimeType: "audio/wav", buffer: SECOND_SONG.data });
   await expect(page.locator("#stage-release").getByText(/Final is .*(louder|quieter|same loudness)/)).toBeVisible({ timeout: 30_000 });
   await page.locator("#stage-release").getByLabel("What did you learn?").fill("Keep it simple");
@@ -395,4 +395,54 @@ test("a backup with a javascript: link never renders it as a link", async ({ pag
   await page.locator(".journal-open", { hasText: "Hostile" }).click();
   await expect(page.locator("#stage-taste").getByText("click me")).toBeVisible();
   await expect(page.locator('#stage-taste a[href^="javascript"]')).toHaveCount(0);
+});
+
+test("Tighten up wording follows the project type", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Wording", "Music");
+  await expect(page.locator("#stage-tighten").getByLabel("Mixdown notes and changes")).toBeVisible();
+  await page.getByRole("radio", { name: /^Software/ }).check();
+  await expect(page.locator("#stage-tighten").getByLabel("Code changes and fixes")).toBeVisible();
+  await page.getByRole("radio", { name: /^Visual/ }).check();
+  await expect(page.locator("#stage-tighten").getByLabel("Design redirection")).toBeVisible();
+  await page.getByRole("radio", { name: /^Something else/ }).check();
+  await expect(page.locator("#stage-tighten").getByLabel("What to change")).toBeVisible();
+});
+
+test("release takes screenshots, screen recordings and links", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await newJournal(page, "Launch", "Software");
+  const release = page.locator("#stage-release");
+  const board = release.locator(".media-board");
+
+  await board.getByLabel("Link address").fill("example.com/launch");
+  await board.getByLabel("Link title").fill("Launch post");
+  await board.getByRole("button", { name: "Add link" }).click();
+  await expect(board.getByRole("link", { name: "Launch post" })).toHaveAttribute("href", "https://example.com/launch");
+
+  await board.getByTestId("release-file-input").setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: PNG });
+  await expect(board.getByRole("img", { name: "shot" })).toBeVisible();
+  await board.getByTestId("release-file-input").setInputFiles({ name: "demo.mp4", mimeType: "video/mp4", buffer: Buffer.from("not really a video") });
+  await expect(board.locator("video")).toHaveCount(1);
+
+  await board.getByTestId("release-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
+  await expect(board.getByRole("alert")).toContainText("Only images, screen recordings and links");
+  await board.getByLabel("Link address").fill("javascript:alert(1)");
+  await board.getByRole("button", { name: "Add link" }).click();
+  await expect(board.getByRole("alert")).toContainText("web address");
+
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  const again = page.locator("#stage-release .media-board");
+  await expect(again.getByRole("link", { name: "Launch post" })).toBeVisible();
+  await expect(again.getByRole("img", { name: "shot" })).toBeVisible();
+  await expect(again.locator("video")).toHaveCount(1);
+  // The mood board is separate from this one.
+  await expect(page.locator("#stage-taste .taste-card")).toHaveCount(0);
+
+  await again.getByRole("button", { name: "Delete demo" }).click();
+  await expect(again.locator("video")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

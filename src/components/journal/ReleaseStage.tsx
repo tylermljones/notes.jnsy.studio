@@ -7,6 +7,7 @@ import { analyseReference } from "@/lib/importStems";
 import { isAudioFileName } from "@/lib/stems";
 import { toolsFor, type FileRef } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
+import { MediaBoard } from "./MediaBoard";
 import { NotesField } from "./NotesField";
 import type { AudioStageProps } from "./stage";
 import type { AudioSession } from "./useAudioSession";
@@ -206,6 +207,17 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
           {which === "draft" && journal.draft && draftBlob && <Preview blob={draftBlob} label="Draft" name={journal.draft.name} type={journal.draft.type} />}
         </div>
       )}
+
+      <MediaBoard
+        journalId={journal.id}
+        items={journal.releaseItems ?? []}
+        onItems={(fn) => update((j) => ({ ...j, lastStage: "release", releaseItems: fn(j.releaseItems ?? []) }))}
+        slotPrefix="release"
+        intro="Proof it shipped: screenshots, screen recordings, and links to where it went live."
+        allowVideo
+        testId="release-file-input"
+        refusal="Only images, screen recordings and links go here."
+      />
 
       <NotesField
         label="What did you learn?"

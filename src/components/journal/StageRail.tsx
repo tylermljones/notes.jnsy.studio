@@ -12,7 +12,7 @@ export function hasContent(j: Journal, id: StageId): boolean {
     case "draft": return j.draft !== null;
     case "audit": return j.auditNotes.length > 0 || j.draft?.sessionId !== undefined;
     case "tighten": return j.tighten.trim() !== "";
-    case "release": return j.final !== null || j.reflection.trim() !== "";
+    case "release": return j.final !== null || (j.releaseItems?.length ?? 0) > 0 || j.reflection.trim() !== "";
   }
 }
 

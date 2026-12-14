@@ -25,7 +25,7 @@ export type FileRef = { name: string; size: number; type: string; addedAt: numbe
 
 export type TasteItem = {
   id: string;
-  kind: "link" | "image";
+  kind: "link" | "image" | "video";
   title: string;
   note: string;
   url?: string;
@@ -52,10 +52,13 @@ export type Journal = {
   auditNotes: AuditNote[];
   tighten: string;
   final: FileRef | null;
+  /** Screenshots, screen recordings and links showing the finished thing. Older journals don't have it. */
+  releaseItems?: TasteItem[];
   reflection: string;
 };
 
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 
 export function newJournal(name: string, type: JournalType, now = Date.now()): Journal {
   return {
@@ -72,6 +75,7 @@ export function newJournal(name: string, type: JournalType, now = Date.now()): J
     auditNotes: [],
     tighten: "",
     final: null,
+    releaseItems: [],
     reflection: "",
   };
 }
@@ -80,6 +84,20 @@ export function toolsFor(type: JournalType): { waveformAudit: boolean; draftAcce
   return type === "music"
     ? { waveformAudit: true, draftAccept: "audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus", draftLabel: "Drop your first audio draft" }
     : { waveformAudit: false, draftAccept: "", draftLabel: "Drop your first draft" };
+}
+
+/** What the Tighten up box is called, and what it asks for, for each type of project. */
+export function tightenCopy(type: JournalType): { label: string; hint: string } {
+  switch (type) {
+    case "music":
+      return { label: "Mixdown notes and changes", hint: "What you will change after the audit: mixdown moves, arrangement edits, parts to re-record." };
+    case "software":
+      return { label: "Code changes and fixes", hint: "What you will change after the audit: bugs to fix, code to clean up, features to cut or finish." };
+    case "visual":
+      return { label: "Design redirection", hint: "What you will change after the audit: layout, colour, type, and what to cut." };
+    default:
+      return { label: "What to change", hint: "What you will change after the audit, in the order you will do it." };
+  }
 }
 
 /** An http(s) link, or null. Bare domains get https://. Never lets javascript:, data: and friends through. */

@@ -15,8 +15,8 @@ One page per project, with a sticky list on the left that jumps to each section:
 - 2 Asset creation: a list of what goes into the project, each with a reason it's there and an optional attached file.
 - 3 Assemble draft: one upload slot for the first iteration. Music takes one audio file; other types take any file.
 - 4 Critical audit: for music, the draft's RGB frequency waveform with loudness (LUFS), looping, zoom, and timestamped notes. For other types, a plain list of audit notes.
-- 5 Tighten up: written notes for mixdown, design redirection or code changes.
-- 6 Release and reflect: upload the final version and toggle between draft and final (music is level-matched, so you hear the difference in sound, not volume), then write what you learned.
+- 5 Tighten up: written notes, with the heading and prompt changing by project type (mixdown notes, code changes, design redirection).
+- 6 Release and reflect: upload the final version and toggle between draft and final (music is level-matched, so you hear the difference in sound, not volume), then add screenshots, screen recordings (up to 500 MB each) and links as proof it shipped, and write what you learned.
 - Export a whole journal as one `.journal` file and import it again, so clearing browser data isn't a disaster. Importing always adds a copy.
 
 Still here from Stem Notes: share links and `.stemnotes` files for audit notes, DAW marker files, live links, and the Stem Notes Inbox plugin.
