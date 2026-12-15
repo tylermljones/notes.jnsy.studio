@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Engine } from "@/lib/engine";
 import { downloadBlob } from "@/lib/download";
-import { exportJournal, importJournal } from "@/lib/journalBackup";
+import { exportJournal, exportJournalMarkdown, importJournal, importJournalMarkdown } from "@/lib/journalBackup";
 import { JournalFileError } from "@/lib/journalFile";
+import type { MarkdownProblem } from "@/lib/journalMarkdown";
 import { JOURNAL_TYPES, newJournal, STAGES, type JournalType } from "@/lib/journal";
 import { deleteJournal, listJournals, saveJournal, type JournalSummary } from "@/lib/journalDb";
 
@@ -18,6 +19,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   const [type, setType] = useState<JournalType>("music");
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState<number | null>(null);
+  const [notice, setNotice] = useState<MarkdownProblem[] | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => setJournals(await listJournals()), []);
@@ -37,9 +39,13 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
 
   const importFile = async (file: File) => {
     setError(null);
+    setNotice(null);
     setImporting(0);
     try {
-      await importJournal(file, getEngine(), setImporting);
+      if (/\.(md|markdown)$/i.test(file.name)) {
+        const { problems } = await importJournalMarkdown(file);
+        if (problems.length) setNotice(problems);
+      } else await importJournal(file, getEngine(), setImporting);
       await refresh();
     } catch (e) {
       setError(e instanceof JournalFileError ? e.message : "Couldn't import that file.");
@@ -50,6 +56,11 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
 
   const download = async (j: JournalSummary) => {
     const { blob, fileName } = await exportJournal(j.id);
+    downloadBlob(blob, fileName);
+  };
+
+  const downloadMarkdown = async (j: JournalSummary) => {
+    const { blob, fileName } = await exportJournalMarkdown(j.id);
     downloadBlob(blob, fileName);
   };
 
@@ -78,7 +89,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
       <input
         ref={importRef}
         type="file"
-        accept=".journal"
+        accept=".journal,.md,.markdown"
         hidden
         data-testid="journal-import-input"
         onChange={(e) => {
@@ -88,6 +99,19 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
         }}
       />
       {error && !creating && <p className="error" role="alert">{error}</p>}
+      {notice && (
+        <div className="muted" role="status" data-testid="markdown-notice">
+          <p>Imported as a new journal. {notice.length === 1 ? "One line" : `${notice.length} lines`} couldn't be placed:</p>
+          <ul>
+            {notice.slice(0, 8).map((p, i) => (
+              <li key={i}>
+                Line {p.line}: {p.reason}
+              </li>
+            ))}
+            {notice.length > 8 && <li>and {notice.length - 8} more</li>}
+          </ul>
+        </div>
+      )}
 
       {creating && (
         <form
@@ -134,6 +158,9 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
               </button>
               <button type="button" className="link" onClick={() => void download(j)} aria-label={`Export ${j.name}`}>
                 Export
+              </button>
+              <button type="button" className="link" onClick={() => void downloadMarkdown(j)} aria-label={`Download ${j.name} as Markdown`}>
+                Markdown
               </button>
               <button type="button" className="link danger" onClick={() => void remove(j)} aria-label={`Delete ${j.name}`}>
                 Delete

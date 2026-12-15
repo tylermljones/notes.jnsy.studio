@@ -174,3 +174,20 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Canvas:* a drawing area in the browser that code can paint pictures onto, then save as an image.
 
 **Your step.** Try a few of your own boards, including a private one, and take a screenshot (Win + Shift + S) of the board cards next to each other.
+
+## 2026-12-15 · Journals in Markdown
+
+**What we built.** A plain-text way into a journal. Write a `.md` file with headings that match the sections (Brief, Taste shopping, and so on), choose Import a journal, and each part lands in the right place as a new journal. Each journal also has a Download as Markdown button that writes the same format.
+
+**Why.** Journals only live in your browser, so Claude can't reach them. A `.journal` file is a binary bundle, no good for writing by hand. Markdown is text Claude can write straight into a chat, so you can draft entries with Claude and drop them in.
+
+**What went wrong.** Nothing broke, but my own browser test failed once because I counted the wrong line number in the sample file. The app's answer was right. The test was wrong.
+
+**Decisions.** Import always makes a new journal and never edits an existing one, the same as `.journal` import. Anything the importer can't place is listed with its line number instead of being dropped.
+
+**New concepts.**
+
+- *Front matter:* a small block at the top of a Markdown file, between two `---` lines, that holds settings like the journal's name and type.
+- *Round trip:* exporting something and importing it back gives you the same thing. A test checks that here.
+
+**Your step.** Import a sample file and take a screenshot (Win + Shift + S) of the journal list, showing the new journal and the list of lines that couldn't be placed.

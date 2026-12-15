@@ -3,7 +3,8 @@ import { importSession } from "./draft";
 import type { Engine } from "./engine";
 import { newJournal, type FileRef, type Journal } from "./journal";
 import { deleteJournal, listFiles, loadJournal, putFile, saveJournal } from "./journalDb";
-import { packJournal, readJournalFile } from "./journalFile";
+import { JournalFileError, packJournal, readJournalFile } from "./journalFile";
+import { journalToMarkdown, MARKDOWN_MAX_BYTES, parseJournalMarkdown, type MarkdownProblem } from "./journalMarkdown";
 
 const SESSION_AUDIO = "session/audio";
 
@@ -71,3 +72,20 @@ const stripSession = (d: FileRef): FileRef => {
   void _unused;
   return rest;
 };
+
+const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "journal";
+
+/** A journal's text as a Markdown file. Pictures and files stay out of it. */
+export async function exportJournalMarkdown(id: string): Promise<{ blob: Blob; fileName: string }> {
+  const journal = await loadJournal(id);
+  if (!journal) throw new Error("That journal couldn't be found.");
+  return { blob: new Blob([journalToMarkdown(journal)], { type: "text/markdown" }), fileName: `${safeName(journal.name)}.md` };
+}
+
+/** Make a new journal from a Markdown file. It never touches an existing journal. `problems` lists what couldn't be placed. */
+export async function importJournalMarkdown(file: File): Promise<{ journal: Journal; problems: MarkdownProblem[] }> {
+  if (file.size > MARKDOWN_MAX_BYTES) throw new JournalFileError("That Markdown file is over 1 MB, which is far more than a journal needs.");
+  const { journal, problems } = parseJournalMarkdown(await file.text());
+  await saveJournal(journal);
+  return { journal, problems };
+}
