@@ -21,6 +21,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   const [importing, setImporting] = useState<number | null>(null);
   const [notice, setNotice] = useState<MarkdownProblem[] | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const markdownRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => setJournals(await listJournals()), []);
   useEffect(() => {
@@ -78,6 +79,9 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
           <button type="button" className="link" disabled={importing !== null} onClick={() => importRef.current?.click()}>
             {importing !== null ? "Importing…" : "Import a journal"}
           </button>
+          <button type="button" className="link" disabled={importing !== null} onClick={() => markdownRef.current?.click()}>
+            Import Markdown
+          </button>
           {!creating && (
             <button type="button" className="btn primary" onClick={() => setCreating(true)}>
               New journal
@@ -92,6 +96,18 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
         accept=".journal,.md,.markdown"
         hidden
         data-testid="journal-import-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void importFile(f);
+        }}
+      />
+      <input
+        ref={markdownRef}
+        type="file"
+        accept=".md,.markdown,text/markdown"
+        hidden
+        data-testid="markdown-import-input"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
