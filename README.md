@@ -18,6 +18,7 @@ One page per project, with a sticky list on the left that jumps to each section:
 - 5 Tighten up: written notes, with the heading and prompt changing by project type (mixdown notes, code changes, design redirection).
 - 6 Release and reflect: upload the final version and toggle between draft and final (music is level-matched, so you hear the difference in sound, not volume), then add screenshots, screen recordings (up to 500 MB each) and links as proof it shipped, and write what you learned.
 - Export a whole journal as one `.journal` file and import it again, so clearing browser data isn't a disaster. Importing always adds a copy.
+- Write a journal as Markdown and import it, or download any journal's text as Markdown. The format is in [docs/superpowers/specs/2026-12-15-markdown-journal-design.md](docs/superpowers/specs/2026-12-15-markdown-journal-design.md). Files and pictures stay in the app, and a line that can't be placed is listed after the import, never dropped quietly.
 
 Still here from Stem Notes: share links and `.stemnotes` files for audit notes, DAW marker files, live links, and the Stem Notes Inbox plugin.
 

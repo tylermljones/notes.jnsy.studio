@@ -6,7 +6,7 @@ import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
 import { AuditStage } from "./AuditStage";
 import { downloadBlob } from "@/lib/download";
-import { exportJournal } from "@/lib/journalBackup";
+import { exportJournal, exportJournalMarkdown } from "@/lib/journalBackup";
 import { BriefStage } from "./BriefStage";
 import { DraftStage } from "./DraftStage";
 import { ReleaseStage } from "./ReleaseStage";
@@ -63,6 +63,17 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
           }}
         >
           Export journal
+        </button>
+        <button
+          type="button"
+          className="link"
+          onClick={async () => {
+            await flush();
+            const { blob, fileName } = await exportJournalMarkdown(id);
+            downloadBlob(blob, fileName);
+          }}
+        >
+          Download as Markdown
         </button>
         {saveError && <span className="error" role="alert">{saveError}</span>}
       </header>
