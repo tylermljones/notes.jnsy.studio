@@ -80,3 +80,16 @@ test("'Not now' leaves a sync link alone", async ({ page }) => {
   expect(page.url()).not.toContain("sync=");
   expect(puts).toEqual([]);
 });
+
+test("joining a link that has nothing stored is refused and sends nothing", async ({ page }) => {
+  await prep(page);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/sync/") && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.goto(`/#sync=${"B".repeat(43)}`);
+  await page.getByRole("button", { name: "Join sync" }).click();
+  await expect(page.getByText(/Nothing is stored for this sync link/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible();
+  expect(writes).toEqual([]);
+});

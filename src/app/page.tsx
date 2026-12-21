@@ -13,7 +13,7 @@ import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
 import { importStems, type ImportProgress } from "@/lib/importStems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
-import { LiveDecryptError, liveKeyFrom, liveKeys, syncKeyFrom, syncSession } from "@/lib/live";
+import { LiveDecryptError, liveKeyFrom, liveKeys, syncKeys, syncKeyFrom, syncSession } from "@/lib/live";
 import { startLibrarySync } from "@/lib/librarySync";
 import { getSyncState } from "@/lib/syncState";
 import { joinKind } from "@/lib/syncLink";
@@ -126,12 +126,20 @@ export default function Home() {
 
   const joinSync = async (key: string) => {
     try {
+      // Check the room has something in it first. An empty one is a stopped link (or one never used),
+      // and joining it would upload this device's journals and quietly recreate a copy someone deleted.
+      const res = await fetch(`/api/sync/${syncKeys(key).room}`, { cache: "no-store" });
+      const body = res.ok ? ((await res.json()) as { blob?: string }) : null;
+      if (!body?.blob) {
+        setError(res.ok ? "Nothing is stored for this sync link. It may have been stopped, or the other device hasn't sent yet." : "Couldn't reach the server to check this link. Check your connection and try again.");
+        return;
+      }
       await startLibrarySync(key);
       setError(null);
       setJoining(null);
       history.replaceState(null, "", location.pathname + location.search);
     } catch {
-      setError("Couldn't turn sync on in this browser.");
+      setError("Couldn't turn sync on. Check your connection and try again.");
     }
   };
 
@@ -288,7 +296,7 @@ export default function Home() {
           ← jnsy.studio
         </a>
         <h1>Creative journal</h1>
-        <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser. It only leaves if you turn on sync, and then only as a copy the server can&apos;t read.</p>
+        <p className="muted">Take an idea from brief to release, one page per project. Your journals are saved in this browser. They only leave it if you turn on sync, and then only as a copy the server can&apos;t read.</p>
       </header>
 
       {joining && (
