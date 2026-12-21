@@ -297,6 +297,23 @@ test("the microphone is never left on", async ({ page }) => {
   expect(states.every((s) => s === "ended")).toBe(true);
 });
 
+test("Stop during the count-in saves nothing and leaves the mic off", async ({ page }) => {
+  await spyOnMic(page);
+  const card = await freshQuickSketch(page, "Count-in stop");
+  await card.getByRole("button", { name: "Record layer" }).click();
+  await expect(card.getByRole("status")).toHaveText(/Count-in/, { timeout: 10_000 });
+  await card.getByRole("button", { name: "Stop" }).click();
+  await expect(card.getByRole("button", { name: "Record layer" })).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByRole("status")).toHaveText("");
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(card.getByLabel("Layer name")).toHaveCount(0);
+  await expect(card.getByLabel("BPM")).toBeEnabled();
+  expect(await storedLayers(page)).toHaveLength(0);
+  const states = await trackStates(page);
+  expect(states.length).toBeGreaterThan(0);
+  expect(states.every((s) => s === "ended")).toBe(true);
+});
+
 test("deleting a layer removes its audio and leaves the other one", async ({ page }) => {
   const card = await freshQuickSketch(page, "Delete one");
   await recordUntil(card, 1);

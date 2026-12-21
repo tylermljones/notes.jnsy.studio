@@ -13,6 +13,8 @@ export type TakeResult = {
   seconds: number;
   /** False when the take was ended early (cancel(), or the mic stopped by itself). */
   complete: boolean;
+  /** False when the take was stopped before the loop started (during the count-in): nothing was sung, so there is nothing to keep. */
+  captured: boolean;
 };
 
 /** Pad with silence or cut, so a buffer is exactly `frames` long. */
@@ -172,9 +174,12 @@ export class SketchPlayer {
         clearInterval(timer);
         this.end = null;
         this.stopPlayback();
+        // Stopped before the loop began (count-in, or waiting to join): the window holds only silence.
+        const captured = ctx.currentTime >= loopStart;
         void rec.stop().then((blocks: Block[]) => {
           this.setState("idle");
-          resolve({ samples: cutWindow(blocks, windowNow()), sampleRate: sr, seconds: loopFrames / sr, complete });
+          const samples = captured ? cutWindow(blocks, windowNow()) : new Float32Array(0);
+          resolve({ samples, sampleRate: sr, seconds: loopFrames / sr, complete, captured });
         });
       };
       this.end = finish;
@@ -229,7 +234,7 @@ export class SketchPlayer {
           void rec.stop().then((blocks) => {
             this.setState("idle");
             const samples = cutWindow(blocks, win);
-            resolve({ samples, sampleRate: sr, seconds: samples.length / sr, complete: ok });
+            resolve({ samples, sampleRate: sr, seconds: samples.length / sr, complete: ok, captured: true });
           });
         }, wait);
       };

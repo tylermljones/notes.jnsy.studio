@@ -16,6 +16,8 @@ import type { UpdateJournal } from "./useJournal";
  */
 export async function saveTake(p: { journalId: string; sketchId: string; take: TakeResult; update: UpdateJournal }): Promise<string | null> {
   const { journalId, sketchId, take, update } = p;
+  // Stopped during the count-in: nothing was sung, and that is not an error.
+  if (!take.captured) return null;
   // A press-and-release with no sound isn't worth a layer (and a click-off loop of 0 seconds is unusable).
   if (take.samples.length < Math.round(take.sampleRate * 0.1)) return "That take was too short to keep.";
   const layer = newLayer("");
