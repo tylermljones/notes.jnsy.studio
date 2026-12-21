@@ -54,32 +54,32 @@ A "service worker" is a small script the browser runs between the page and the n
 
 | Part | Where | Job |
 | --- | --- | --- |
-| Service worker | `public/sw.js` (generated) | On install, saves every app file to a cache named after the build. Answers page loads and `/_next/static/` files from the cache. Never touches `/api/` (sync and live links) or other sites. |
-| Build step | `scripts/make-sw.mjs`, run after `next build` | Lists every file in `.next/static` (26 files, 1.2 MB today), adds the page, and writes them into `sw.js` with the build id as the cache name. Same input gives the same output, so no AI involved. |
+| Service worker | `public/sw.js` (generated, not committed) | On install, saves every app file to a cache named after the build. Answers page loads and static files from the cache, and any page address (with a query or `#sync=` hash) opens the cached `/`. Never touches `/api/` (sync and live links) or other sites. Deletes caches from older builds when it takes over. Its logic is `scripts/sw.template.js`. |
+| Build step | `scripts/make-sw.mjs` (with `scripts/swBuild.mjs`), run by `npm run build` after `next build` | Lists every file in `.next/static`, adds `/`, the manifest and `icon.svg`, and writes them into `sw.js`. The cache name is a hash of the build id and the file list. Same input gives the same output, so no AI involved. |
 | Manifest | `src/app/manifest.ts` | Name, colours (match the existing theme colours), and icons, so Chrome and Android offer "Install" and iPhone's "Add to Home Screen" gets a proper icon. |
-| Icons | `public/icons/` | 192 and 512 px, plus a 180 px Apple icon, drawn from the existing `icon.svg`. |
-| Register and update prompt | `src/components/AppUpdate.tsx` (new) | Registers the worker. When a new build is waiting, shows "New version ready. Reload" and swaps only when pressed. |
-| Offline messages | sync menu, live link and pasted-player panels | One short line each when offline, instead of a spinner or error. |
+| Icons | `public/icons/` | 192 and 512 px, a maskable 512 px and a 180 px Apple icon, drawn from the existing `icon.svg` by `scripts/make-icons.mjs`. |
+| Register and update prompt | `src/components/AppUpdate.tsx` | Registers the worker (production only) and checks for a new build whenever the tab becomes visible. When one is waiting, shows "New version ready." with a Reload button and swaps only when pressed. |
+| Offline messages | sync menu, pasted video and audio players (`src/lib/useOnline.ts`) | One short line each when offline, instead of a spinner or error. Live links are not given a message of their own. |
 
 ### Update flow
 
-1. You open the app. The worker serves the cached copy straight away, then checks for a newer build in the background.
+1. You open the app. The worker serves the cached copy straight away. The browser checks for a newer worker on open and whenever the tab becomes visible.
 2. A new build downloads into its own cache and waits. The old one keeps running, so nothing changes under you mid-entry.
-3. "New version ready. Reload" appears. Pressing it switches over and reloads. Pressing nothing leaves you on the old build until the next time you close and reopen the app.
+3. "New version ready." appears with a Reload button. Pressing it switches over and reloads. Pressing nothing leaves you on the old build until the next time you close and reopen the app.
 
 ### Why these choices
 
 - **Precache everything at install, not as you go.** The app is only 1.2 MB, and as-you-go would leave gaps (for example the audio analysis worker would only be cached after you'd used it once, and offline use would then break at a surprising moment).
 - **Hand-written worker, no library.** A library such as Workbox would add a dependency for a job this small. The build step covers what it would do.
-- **Page loads: cache first, then update.** Opening is instant and works offline. The cost is that a new version shows on the second open, or when you press Reload. That's the intended trade.
-- **Security headers stay.** The worker file is same-origin, which the current `script-src 'self'` and `worker-src 'self'` already allow, so the policy in `next.config.ts` shouldn't need loosening. `sw.js` is served with no-cache so updates are seen. To be checked while building.
-- **Pasted video and audio players and live links need the internet by nature.** They show "Needs a connection" offline. Nothing is cached for them.
+- **Page loads: cache first.** Opening is instant and works offline. The cost is that a new version only shows when you press Reload, or after you close and reopen the app. That's the intended trade.
+- **Security headers stay.** The worker file is same-origin, which the current `script-src 'self'` and `worker-src 'self'` already allow, so the policy in `next.config.ts` did not need loosening. `sw.js` is served with no-cache so updates are seen.
+- **Pasted video and audio players need the internet by nature.** They show "Needs a connection to play." offline. Nothing is cached for them. Sync shows its own offline line, and live links just fail to reach the server.
 
 ### Risks
 
 - If the worker is wrong, it can serve a stale app. The update prompt and a "cache named after build id" rule limit this, and the Playwright test covers going offline and coming back.
 - iPhone installs behave differently from Chrome's (for example, storage can be cleared if the app isn't used for a while). This is why the real phone test is on the roadmap.
-- Local tests (`playwright test`) use `next start`, so the worker must also be generated by `npm run build`, not just by deployment.
+- Local tests (`playwright test`) use `next start`, so the worker is generated by `npm run build`, not just by deployment. Browser tests run against the last build, so build first (`npm run test:e2e` does).
 
 ## Decision log
 
@@ -87,3 +87,4 @@ A "service worker" is a small script the browser runs between the page and the n
 - 2026-12-21: Encrypted blob in existing Redis rather than a readable database. Safer (no login to get wrong, a leak shows nothing) and easier (the encryption already exists).
 - 2026-12-21: Journal rooms never expire and have a bigger size cap. Journals shouldn't vanish after a quiet quarter.
 - 2026-12-22: The sync menu sits under the journal list, not above it, and the private link stays visible while sync is on. Why: above the list it pushed the drag-and-drop targets down the page; showing the link lets it be copied again later. Joining a link on a device already synced to a different one warns that it replaces the old link and does not delete the old server copy.
+- 2026-12-22: Installable offline app (Milestone 7): hand-written service worker, everything in `.next/static` saved at install, generated by `scripts/make-sw.mjs` after the build. `public/sw.js` is not committed, so every build makes its own. Why: no new dependency, no gaps offline, and the cache name follows the build so an old page never loses its files. A new version waits for the person to press Reload.
