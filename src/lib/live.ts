@@ -6,6 +6,7 @@
 //   - a write token the server checks before accepting changes (it stores only the token's hash),
 //   - the encryption key.
 // The server sees the room id, the write token's hash, a version number and an encrypted blob. Nothing else.
+// Journal sync reuses the same scheme with #sync=<key> links and a different salt, so its rooms and keys are separate.
 //
 // Pure (no browser APIs beyond getRandomValues), so it runs in Node tests. The plugin mirrors this exactly:
 // keep tests/fixtures/live-vectors.json in step.
@@ -14,12 +15,17 @@ import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { Note, Project } from "./db";
+import { parseLibrary, type LibraryDoc } from "./library.ts";
 import { FORMAT, FORMAT_VERSION, matchStems, parseNotesFile, type NotesFile } from "./exchange.ts";
 
 export const LIVE_PREFIX = "live=";
 export const KEY_BYTES = 32;
 const NONCE_BYTES = 24;
 const SALT = new TextEncoder().encode("stem-notes-live-v1");
+// A different salt gives sync keys a different room, token and encryption key from live keys,
+// so a key for one can never open the other even if the same key text were used for both.
+const SYNC_SALT = new TextEncoder().encode("stem-notes-sync-v1");
+export const SYNC_PREFIX = "sync=";
 
 export type LiveKeys = {
   /** The secret in the link, base64url. */
@@ -45,22 +51,29 @@ export function fromBase64Url(text: string) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
-const derive = (key: Uint8Array, info: string, length: number) => hkdf(sha256, key, SALT, new TextEncoder().encode(info), length);
+const derive = (key: Uint8Array, info: string, length: number, salt: Uint8Array<ArrayBuffer> = SALT) => hkdf(sha256, key, salt, new TextEncoder().encode(info), length);
 
 export function newLiveKey(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(KEY_BYTES)));
 }
 
-export function liveKeys(key: string): LiveKeys {
+const keysFor = (key: string, salt: Uint8Array<ArrayBuffer>, what: string): LiveKeys => {
   const raw = fromBase64Url(key);
-  if (raw.length !== KEY_BYTES) throw new Error("bad live key");
+  if (raw.length !== KEY_BYTES) throw new Error(`bad ${what} key`);
   return {
     key,
-    room: toBase64Url(derive(raw, "room", 16)),
-    writeToken: toBase64Url(derive(raw, "write", 32)),
-    encKey: derive(raw, "encrypt", 32),
+    room: toBase64Url(derive(raw, "room", 16, salt)),
+    writeToken: toBase64Url(derive(raw, "write", 32, salt)),
+    encKey: derive(raw, "encrypt", 32, salt),
   };
-}
+};
+
+export const liveKeys = (key: string): LiveKeys => keysFor(key, SALT, "live");
+
+/** Keys for syncing the journal library. Same shape as live keys, but a separate set of rooms. */
+export const syncKeys = (key: string): LiveKeys => keysFor(key, SYNC_SALT, "sync");
+
+export const newSyncKey = newLiveKey;
 
 /** What the server stores to check a write token: sha256, hex. */
 export const writeTokenHash = (writeToken: string) =>
@@ -78,16 +91,25 @@ export function encryptNotes(file: NotesFile, keys: LiveKeys, nonce = crypto.get
 
 export class LiveDecryptError extends Error {}
 
-export function decryptNotes(blob: string, keys: LiveKeys): NotesFile {
-  let plain: Uint8Array;
+function unlock(blob: string, keys: LiveKeys, message: string): string {
   try {
     const bytes = fromBase64Url(blob);
-    plain = xchacha20poly1305(keys.encKey, bytes.subarray(0, NONCE_BYTES), new TextEncoder().encode(keys.room)).decrypt(bytes.subarray(NONCE_BYTES));
+    const plain = xchacha20poly1305(keys.encKey, bytes.subarray(0, NONCE_BYTES), new TextEncoder().encode(keys.room)).decrypt(bytes.subarray(NONCE_BYTES));
+    return new TextDecoder().decode(plain);
   } catch {
-    throw new LiveDecryptError("These notes couldn't be unlocked. Check the live link is complete.");
+    throw new LiveDecryptError(message);
   }
-  return parseNotesFile(new TextDecoder().decode(plain));
 }
+
+export const decryptNotes = (blob: string, keys: LiveKeys): NotesFile =>
+  parseNotesFile(unlock(blob, keys, "These notes couldn't be unlocked. Check the live link is complete."));
+
+/** Encrypt the journal library, the same way as notes (so the server sees only an opaque blob). */
+export const encryptLibrary = (doc: LibraryDoc, keys: LiveKeys, nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))): string =>
+  encryptNotes(doc as never, keys, nonce);
+
+export const decryptLibrary = (blob: string, keys: LiveKeys): LibraryDoc =>
+  parseLibrary(unlock(blob, keys, "Your journals couldn't be unlocked. Check the sync link is complete."));
 
 // ---- Links ----
 
@@ -96,6 +118,14 @@ export const liveLinkHash = (key: string) => `#${LIVE_PREFIX}${key}`;
 /** The key from a live link, a `#live=...` hash, or null if it isn't one. */
 export function liveKeyFrom(text: string): string | null {
   const m = text.match(/(?:^|[#&])live=([A-Za-z0-9_-]{43})(?:$|[&\s])/);
+  return m ? m[1] : null;
+}
+
+export const syncLinkHash = (key: string) => `#${SYNC_PREFIX}${key}`;
+
+/** The key from a sync link, a `#sync=...` hash, or null if it isn't one. */
+export function syncKeyFrom(text: string): string | null {
+  const m = text.match(/(?:^|[#&])sync=([A-Za-z0-9_-]{43})(?:$|[&\s])/);
   return m ? m[1] : null;
 }
 

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  decryptLibrary,
   decryptNotes,
+  encryptLibrary,
   encryptNotes,
   fromBase64Url,
   LiveDecryptError,
@@ -10,11 +12,16 @@ import {
   liveLinkHash,
   mergeNotes3,
   newLiveKey,
+  newSyncKey,
+  syncKeyFrom,
+  syncKeys,
+  syncLinkHash,
   syncSession,
   toBase64Url,
   writeTokenHash,
 } from "../src/lib/live.ts";
 import { buildNotesFile, NotesFileError } from "../src/lib/exchange.ts";
+import { emptyLibrary } from "../src/lib/library.ts";
 import type { Note, Project, Stem } from "../src/lib/db.ts";
 
 const analysis = (duration: number) => ({ duration }) as unknown as Stem["analysis"];
@@ -133,4 +140,54 @@ test("shared test vectors still match (the plugin checks against these)", async 
   const nonce = Uint8Array.from(Buffer.from(v.nonceHex, "hex"));
   assert.equal(encryptNotes(JSON.parse(v.plaintext), k, nonce), v.blob);
   assert.equal(JSON.stringify(decryptNotes(v.blob, k)), v.plaintext);
+});
+
+test("sync keys: differ from live keys for the same key text, deterministic", () => {
+  const key = newLiveKey();
+  const l = liveKeys(key);
+  const s = syncKeys(key);
+  assert.notEqual(s.room, l.room);
+  assert.notEqual(s.writeToken, l.writeToken);
+  assert.notDeepEqual(s.encKey, l.encKey);
+  assert.equal(s.room.length, 22);
+  assert.equal(s.encKey.length, 32);
+  assert.deepEqual(syncKeys(key), s);
+  assert.match(newSyncKey(), /^[A-Za-z0-9_-]{43}$/);
+  assert.throws(() => syncKeys("short"));
+});
+
+test("sync links: finds sync= keys only, and live= ignores them", () => {
+  const key = newSyncKey();
+  assert.equal(syncLinkHash(key), `#sync=${key}`);
+  assert.equal(syncKeyFrom(`https://notes.jnsy.studio/${syncLinkHash(key)}`), key);
+  assert.equal(syncKeyFrom(syncLinkHash(key)), key);
+  assert.equal(syncKeyFrom(`paste: #sync=${key} thanks`), key);
+  assert.equal(syncKeyFrom(`#live=${key}`), null);
+  assert.equal(syncKeyFrom(`#sync=${key.slice(0, 40)}`), null);
+  assert.equal(liveKeyFrom(`#sync=${key}`), null);
+});
+
+test("library encryption: round trip, unreadable, wrong key fails", () => {
+  const doc = emptyLibrary();
+  doc.groups["g"] = { id: "g", name: "Secret album plans", order: 0 } as never;
+  const k = syncKeys(newSyncKey());
+  const blob = encryptLibrary(doc, k);
+  assert.deepEqual(decryptLibrary(blob, k), doc);
+  assert.ok(!Buffer.from(fromBase64Url(blob)).toString("latin1").includes("Secret"));
+  assert.notEqual(encryptLibrary(doc, k), blob);
+  assert.throws(() => decryptLibrary(blob, syncKeys(newSyncKey())), LiveDecryptError);
+  const bytes = fromBase64Url(blob);
+  bytes[bytes.length - 1] ^= 1;
+  assert.throws(() => decryptLibrary(toBase64Url(bytes), k), LiveDecryptError);
+});
+
+test("a sync key can't open an audio room, and the reverse", () => {
+  const key = newLiveKey(); // the same key text used both ways, the worst case
+  const live = liveKeys(key);
+  const sync = syncKeys(key);
+  const file = buildNotesFile(session("p", [], [note("a", 1, "hello")]));
+  assert.throws(() => decryptNotes(encryptNotes(file, live), sync), LiveDecryptError);
+  assert.throws(() => decryptLibrary(encryptLibrary(emptyLibrary(), sync), live), LiveDecryptError);
+  // Even with the room id forced to match, the encryption key differs.
+  assert.throws(() => decryptLibrary(encryptLibrary(emptyLibrary(), sync), { ...live, room: sync.room }), LiveDecryptError);
 });

@@ -1,0 +1,49 @@
+# Journal sync: design
+
+Signed off: 2026-12-21
+
+Spec: [spec.md](spec.md).
+
+## The idea
+
+Reuse the live link machinery (secret key in the `#`, encrypted blob in Redis, version check on every write) but carry the whole journal library instead of one audio session's notes. The server stays blind.
+
+## Main parts
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Library document | `src/lib/library.ts` (new, pure) | Turns all journals and groups into one text-only JSON document, and back. Files are replaced by a "file is elsewhere" marker. |
+| Library merge | `src/lib/library.ts` | Three-way merge of two library documents against the last agreed copy. |
+| Sync keys and encryption | `src/lib/live.ts` (small additions) | A second link type, `#sync=<key>`, derived with its own HKDF salt so a sync key can never open an audio room. Same XChaCha20 encryption. |
+| Server rules | `src/lib/liveServer.ts` | Take the size cap and expiry as settings. Audio rooms keep 256 KB and 90 days. Journal rooms get about 2 MB and no expiry. |
+| API route | `src/app/api/sync/[room]/route.ts` (new) | Same shape as the live route, with the journal settings. |
+| Sync loop | `src/lib/librarySync.ts` (new) | Fetch, merge, save locally, send. Copied from `liveSync.ts`: polls every 5 s while the page is visible, sends 600 ms after an edit. |
+| Local sync state | `src/lib/db.ts` | A new `syncState` store holding the key, server version and last agreed copy. Needs a database version bump with a migration. |
+| Screen | `src/components/SyncMenu.tsx` (new) | Start screen: turn on sync, copy link, status, stop sync. |
+
+## The library document
+
+One JSON object: journals by id, plus groups. Each journal carries its text fields, its lists (taste, assets, audit notes, release items), group and order. Anything with a file keeps its metadata and gets `fileElsewhere: true` when it arrives on a device without the file. Files themselves never go in.
+
+## Merging
+
+The base is the copy both sides last agreed on, saved with the sync state. This is how a deletion is told apart from "never had it".
+
+- **Whole journal.** Only one side changed it: take that side. Deleted on one side and edited on the other: the edit wins and the journal comes back.
+- **Single-value fields** (name, type, group, order): changed on one side takes it. On both, the later `updatedAt` wins.
+- **Free text** (brief, tighten, reflection): changed on one side takes it. On both, the later one stays in place and the other is appended below as `Other version (<device time>)`. Nothing is dropped.
+- **List items** (taste, assets, audit notes, release items), matched by `id`: added on one side is kept. Changed on one side takes it. Changed on both: keep the later one and add the other as a copy with a new id and "(other version)" in its title. Deleted on one side and edited on the other: the edit wins.
+- Whichever device uploads first just wins cleanly. Only the second device does a real merge, so "other version" blocks aren't created twice.
+
+## Why these choices
+
+- **One room for the whole library.** A new journal made on the phone needs no setup. The cost is that one blob has the cap; if a quick measure shows real libraries are near it, splitting into several rooms from one key is the fallback.
+- **Own route and key type, not stretching the audio one.** It keeps the audio live links untouched (their tests and the plugin's test vectors stay valid) and lets journals have different limits.
+- **Polling, not push.** Already works, costs little, and an unchanged room is a tiny "not modified" reply.
+- **No QR code in the first cut.** It likely needs a new dependency. Copy link is enough to start, and QR is a later, separate decision.
+
+## Decision log
+
+- 2026-12-21: Pictures will sync later as shrunk, encrypted copies in file storage (Milestone 6). Audio and video stay on their own device. Why: pictures are most of what's worth seeing on a phone, and small enough to be cheap. First version stays text only so it ships sooner.
+- 2026-12-21: Encrypted blob in existing Redis rather than a readable database. Safer (no login to get wrong, a leak shows nothing) and easier (the encryption already exists).
+- 2026-12-21: Journal rooms never expire and have a bigger size cap. Journals shouldn't vanish after a quiet quarter.
