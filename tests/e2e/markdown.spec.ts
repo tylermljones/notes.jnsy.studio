@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { watchErrors } from "./helpers";
+import { openSectionsByDefault, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 const MD = `---
 journal: From Markdown

@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { dropFiles, SONG, watchErrors } from "./helpers";
+import { dropFiles, openSectionsByDefault, SONG, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 // Poll every half second so changes show up quickly.
 const fast = (page: Page) => page.addInitScript(() => localStorage.setItem("stemNotes.livePollMs", "500"));

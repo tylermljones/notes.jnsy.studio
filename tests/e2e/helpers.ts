@@ -58,3 +58,17 @@ export async function dropFiles(page: Page, files: { name: string; data: Buffer 
 
 /** One short song, for tests that need an audio file. */
 export const SONG = { name: "Song.wav", data: wav(3, [sin(220, 0.4), sin(330, 0.3)]) };
+
+/**
+ * Journals open with every section folded. Most tests need the fields in view, so this answers
+ * "which sections are open" with all of them. folds.spec.ts is the one place that doesn't use it.
+ */
+export async function openSectionsByDefault(context: import("@playwright/test").BrowserContext) {
+  await context.addInitScript(() => {
+    const ids = ["brief", "taste", "assets", "draft", "audit", "tighten", "release"];
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      return key.startsWith("open-stages:") ? JSON.stringify(ids) : get.call(this, key);
+    };
+  });
+}

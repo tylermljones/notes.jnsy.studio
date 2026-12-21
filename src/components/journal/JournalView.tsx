@@ -20,27 +20,30 @@ import { useJournal } from "./useJournal";
 export function JournalView({ id, engine, onClose }: { id: string; engine: Engine; onClose: () => void }) {
   const { journal, update, saveError, missing, flush } = useJournal(id);
   const session = useAudioSession(journal, engine);
-  const [folded, setFolded] = useState<Set<StageId>>(new Set());
+  // Everything starts folded, so we remember what was opened. The key name is new so old "folded" lists can't flip meaning.
+  const [opened, setOpened] = useState<Set<StageId>>(new Set());
   // View state, so it stays on this device and out of the journal (and sync).
-  const foldKey = `folded-stages:${id}`;
+  const openKey = `open-stages:${id}`;
   useEffect(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(foldKey) ?? "[]");
-      if (Array.isArray(saved)) setFolded(new Set(saved.filter((s): s is StageId => STAGES.some((st) => st.id === s))));
+      const saved: unknown = JSON.parse(localStorage.getItem(openKey) ?? "[]");
+      if (Array.isArray(saved)) setOpened(new Set(saved.filter((s): s is StageId => STAGES.some((st) => st.id === s))));
     } catch {
-      // Unreadable or blocked storage just means everything starts open.
+      // Unreadable or blocked storage just means everything starts folded.
     }
-  }, [foldKey]);
-  const toggleFold = (sid: StageId) => {
-    const next = new Set(folded);
-    if (!next.delete(sid)) next.add(sid);
-    setFolded(next);
+  }, [openKey]);
+  const setStageOpen = (sid: StageId, open: boolean) => {
+    const next = new Set(opened);
+    if (open) next.add(sid);
+    else next.delete(sid);
+    setOpened(next);
     try {
-      localStorage.setItem(foldKey, JSON.stringify([...next]));
+      localStorage.setItem(openKey, JSON.stringify([...next]));
     } catch {
-      // Not saving is fine; the fold still works for this visit.
+      // Not saving is fine; the change still works for this visit.
     }
   };
+  const folded = { has: (sid: StageId) => !opened.has(sid) };
 
   if (missing) {
     return (
@@ -99,7 +102,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
         {saveError && <span className="error" role="alert">{saveError}</span>}
       </header>
       <div className="journal-body">
-        <StageRail journal={journal} />
+        <StageRail journal={journal} onJump={(sid) => setStageOpen(sid, true)} />
         <div className="stages">
           {STAGES.map((s) => (
             <section key={s.id} id={`stage-${s.id}`} className={`stage${folded.has(s.id) ? " folded" : ""}`} aria-labelledby={`stage-title-${s.id}`}>
@@ -109,7 +112,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
                   className="fold-toggle"
                   aria-expanded={!folded.has(s.id)}
                   aria-controls={`stage-content-${s.id}`}
-                  onClick={() => toggleFold(s.id)}
+                  onClick={() => setStageOpen(s.id, folded.has(s.id))}
                 >
                   {s.step > 0 ? `${s.step} ` : ""}
                   {s.label}

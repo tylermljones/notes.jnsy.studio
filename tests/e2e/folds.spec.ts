@@ -1,0 +1,53 @@
+import { test, expect } from "@playwright/test";
+
+// No openSectionsByDefault here: this file tests the real default, where every section starts folded.
+
+async function newJournal(page: import("@playwright/test").Page, name: string) {
+  await page.getByRole("button", { name: "New journal" }).click();
+  await page.getByLabel("Journal name").fill(name);
+  await page.getByRole("button", { name: "Create journal" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
+}
+
+const HEADINGS = ["Brief", "1 Taste shopping", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
+const toggle = (page: import("@playwright/test").Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("a new journal starts with every section folded", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Tidy");
+  for (const name of HEADINGS) await expect(toggle(page, name)).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByLabel("The idea")).toBeHidden();
+});
+
+test("sections open and fold again, keeping what was typed", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Fold me");
+  await toggle(page, "Brief").click();
+  await expect(toggle(page, "Brief")).toHaveAttribute("aria-expanded", "true");
+  await page.getByLabel("The idea").fill("kept while folded");
+
+  await toggle(page, "Brief").click();
+  await expect(page.getByLabel("The idea")).toBeHidden();
+  await toggle(page, "Brief").click();
+  await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");
+  // Other sections are untouched.
+  await expect(page.locator("#stage-taste .stage-content")).toBeHidden();
+
+  // What was opened is remembered when the journal is reopened.
+  await toggle(page, "1 Taste shopping").click();
+  await page.waitForTimeout(800); // debounced save
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(toggle(page, "1 Taste shopping")).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle(page, "Brief")).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle(page, "2 Asset creation")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");
+});
+
+test("a link in the side list opens the section it jumps to", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Jump");
+  await page.getByRole("navigation", { name: "Stages" }).getByRole("link", { name: /Tighten up/ }).click();
+  await expect(toggle(page, "5 Tighten up")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#stage-tighten .stage-content")).toBeVisible();
+});

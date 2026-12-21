@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { dropFiles, SONG, watchErrors } from "./helpers";
+import { dropFiles, openSectionsByDefault, SONG, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));

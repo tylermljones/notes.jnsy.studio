@@ -1,6 +1,8 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { watchErrors } from "./helpers";
+import { openSectionsByDefault, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 async function newJournal(page: Page, name: string) {
   await page.getByRole("button", { name: "New journal" }).click();
@@ -40,6 +42,8 @@ async function twoDevices(browser: Browser) {
   expect(key).toHaveLength(43);
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
+  await openSectionsByDefault(ctxA);
+  await openSectionsByDefault(ctxB);
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   const sent: string[] = [];
