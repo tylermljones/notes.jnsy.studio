@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addLayerToSketch, nextLayerName, recordMode, removeLayerFromSketch, resampleLinear, setupLocked } from "../src/lib/sketchCard.ts";
+import { addLayerToSketch, mixAudible, nextLayerName, recordMode, removeLayerFromSketch, resampleLinear, setupLocked } from "../src/lib/sketchCard.ts";
 import type { Journal, Sketch, SketchLayer } from "../src/lib/journal.ts";
 
 const layer = (id: string, name: string): SketchLayer => ({ id, name, volumeDb: 0, muted: false, soloed: false, nudgeMs: 0, createdAt: 1 });
@@ -61,4 +61,37 @@ test("resampleLinear keeps the length in seconds and the shape", () => {
   assert.equal(resampleLinear(same, 44100, 44100), same);
   assert.equal(resampleLinear(new Float32Array(0), 1, 2).length, 0);
   assert.equal(resampleLinear(new Float32Array(48000), 48000, 44100).length, 44100);
+});
+
+const mixLayer = (id: string, samples: number[], over: Partial<SketchLayer> = {}) => ({ ...layer(id, id), ...over, samples: Float32Array.from(samples) });
+
+test("mixAudible sums audible layers and leaves muted ones out", () => {
+  const out = mixAudible([mixLayer("a", [0.25, 0.25]), mixLayer("b", [0.5, 0], { muted: true })], 44100)!;
+  assert.deepEqual([...out], [0.25, 0.25]);
+});
+
+test("mixAudible: a solo isolates, and a muted solo stays silent", () => {
+  const layers = [mixLayer("a", [0.1, 0.1]), mixLayer("b", [0.2, 0.2], { soloed: true }), mixLayer("c", [0.4, 0.4], { soloed: true, muted: true })];
+  const out = mixAudible(layers, 44100)!;
+  assert.ok(Math.abs(out[0] - 0.2) < 1e-6);
+});
+
+test("mixAudible applies volume as gain", () => {
+  const out = mixAudible([mixLayer("a", [0.5, -0.5], { volumeDb: -6.0206 })], 44100)!;
+  assert.ok(Math.abs(out[0] - 0.25) < 1e-3);
+  assert.ok(Math.abs(out[1] + 0.25) < 1e-3);
+  assert.deepEqual([...mixAudible([mixLayer("a", [0.5], { volumeDb: -60 })], 44100)!], [0]); // the fader floor is silence, as in playback
+});
+
+test("mixAudible shifts a layer by its nudge, wrapping round the loop", () => {
+  // 1000 Hz rate: 2 ms is 2 frames.
+  const out = mixAudible([mixLayer("a", [1, 0, 0, 0, 0], { nudgeMs: 2 })], 1000)!;
+  assert.deepEqual([...out], [0, 0, 1, 0, 0]);
+});
+
+test("mixAudible repeats the loop when asked, and is null when nothing is audible", () => {
+  const out = mixAudible([mixLayer("a", [0.5, 0.25])], 44100, 2)!;
+  assert.deepEqual([...out], [0.5, 0.25, 0.5, 0.25]);
+  assert.equal(mixAudible([mixLayer("a", [0.5], { muted: true })], 44100), null);
+  assert.equal(mixAudible([], 44100), null);
 });

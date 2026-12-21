@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sketchSlot, type Journal, type Sketch, type SketchLayer } from "@/lib/journal";
 import { deleteFile, getFile } from "@/lib/journalDb";
-import { recordMode, removeLayerFromSketch, resampleLinear, setupLocked } from "@/lib/sketchCard";
+import { addDraft, removeDraft } from "@/lib/draft";
+import type { Engine } from "@/lib/engine";
+import { mixAudible, recordMode, removeLayerFromSketch, resampleLinear, setupLocked } from "@/lib/sketchCard";
+import { audibleStems } from "@/lib/stems";
 import { loopSeconds } from "@/lib/sketchTiming";
 import { SketchPlayer } from "@/lib/sketchPlayer";
-import { decodeWavMono } from "@/lib/wav";
+import { decodeWavMono, encodeWav } from "@/lib/wav";
 import { saveTake } from "./sketchSave";
 import type { UpdateJournal } from "./useJournal";
 
@@ -42,12 +45,14 @@ function NumberField({ label, value, min, max, step = 1, disabled, onCommit }: {
 }
 
 /** One voice sketch: a loop you record layers onto, one pass at a time. */
-export function VoiceSketch({ journal, sketch, update }: { journal: Journal; sketch: Sketch; update: UpdateJournal }) {
+export function VoiceSketch({ journal, sketch, update, engine }: { journal: Journal; sketch: Sketch; update: UpdateJournal; engine: Engine }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   const [missing, setMissing] = useState<Set<string>>(new Set());
+  const [makingDraft, setMakingDraft] = useState(false);
+  const [draftMessage, setDraftMessage] = useState<string | null>(null);
 
   // The card is async-heavy, so handlers read the newest props through refs rather than stale closures.
   const sketchRef = useRef(sketch);
@@ -224,6 +229,49 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
     setPlaying(true);
   };
 
+  // Same rule as the stems: any solo means only soloed layers are heard. A heard layer with no file here can't be mixed.
+  const audible = audibleStems(sketch.layers);
+  const heard = sketch.layers.filter((l) => audible.has(l.id));
+  const heardElsewhere = heard.some((l) => l.fileElsewhere || missing.has(l.id));
+  const draftHint =
+    sketch.layers.length === 0 ? "Record a layer first."
+    : heard.length === 0 ? "No layer is audible. Unmute a layer first."
+    : heardElsewhere ? "A layer you can hear has its file on your other device."
+    : "";
+
+  const useAsDraft = async () => {
+    setDraftMessage(null);
+    const previous = journal;
+    if (previous.draft && !window.confirm("Using this as the draft replaces the current draft and removes its audit notes. Carry on?")) return;
+    setMakingDraft(true);
+    try {
+      const layers: (SketchLayer & { samples: Float32Array })[] = [];
+      let rate = 0;
+      for (const l of sketch.layers) {
+        if (!audible.has(l.id)) continue;
+        const blob = await getFile(journal.id, sketchSlot(sketch.id, l.id));
+        if (!blob) throw new Error(`${l.name || "A layer"}'s audio is missing on this device.`);
+        const wav = decodeWavMono(await blob.arrayBuffer());
+        rate ||= wav.sampleRate;
+        layers.push({ ...l, samples: resampleLinear(wav.samples, wav.sampleRate, rate) });
+      }
+      const mixed = mixAudible(layers, rate);
+      if (!mixed) throw new Error("No layer is audible.");
+      // File names can't hold slashes, and a leading dot would be skipped as a hidden file.
+      const base = (sketch.name.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/^\.+/, "").trim()) || "Voice sketch";
+      const file = new File([encodeWav(mixed, rate)], `${base}.wav`, { type: "audio/wav" });
+      const { draft } = await addDraft(journal, file, engine, () => {}, new AbortController().signal);
+      // The old draft goes only once the new one is safely in, so a failure keeps it.
+      if (previous.draft) await removeDraft(previous);
+      // A new draft starts a fresh audit: the old draft's notes no longer line up with it.
+      updateRef.current((j) => ({ ...j, lastStage: "draft", draft, auditNotes: [] }));
+    } catch (e) {
+      setDraftMessage(e instanceof Error && e.message ? e.message : "Couldn't make the draft.");
+    } finally {
+      setMakingDraft(false);
+    }
+  };
+
   const removeLayer = async (l: SketchLayer) => {
     if (!window.confirm(`Delete ${l.name || "this layer"}? This can't be undone.`)) return;
     await deleteFile(journal.id, sketchSlot(sketch.id, l.id));
@@ -370,7 +418,15 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
           })}
         </ul>
       )}
-      {/* Room for "Use as draft" (Task 7). */}
+      {sketch.layers.length > 0 && (
+        <div className="sketch-draft">
+          <button type="button" className="btn" onClick={() => void useAsDraft()} disabled={recording || makingDraft || draftHint !== ""}>
+            {makingDraft ? "Making the draft…" : "Use as draft"}
+          </button>
+          <p className="field-hint muted">{draftHint || "Mixes the layers you can hear into one pass and puts it in step 3, Assemble draft."}</p>
+          {draftMessage && <p className="error" role="alert">{draftMessage}</p>}
+        </div>
+      )}
     </div>
   );
 }

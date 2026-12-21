@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { newSketch, type Asset, type JournalType } from "@/lib/journal";
 import { deleteFile, putFile } from "@/lib/journalDb";
-import type { StageProps } from "./stage";
+import type { AudioStageProps } from "./stage";
 import { VoiceSketch } from "./VoiceSketch";
 
 const KIND_HINTS: Record<JournalType, string> = {
@@ -14,7 +14,7 @@ const KIND_HINTS: Record<JournalType, string> = {
 };
 
 /** What the project is made from, and why each piece earns its place. */
-export function AssetsStage({ journal, update }: StageProps) {
+export function AssetsStage({ journal, update, engine }: AudioStageProps) {
   const [message, setMessage] = useState<string | null>(null);
 
   const edit = (id: string, patch: Partial<Asset>) =>
@@ -101,7 +101,7 @@ export function AssetsStage({ journal, update }: StageProps) {
           <p className="sketch-heading">Voice sketches</p>
           <p className="muted">Hum or sing a part, loop it, then layer more on top.</p>
           {(journal.sketches ?? []).map((s) => (
-            <VoiceSketch key={s.id} journal={journal} sketch={s} update={update} />
+            <VoiceSketch key={s.id} journal={journal} sketch={s} update={update} engine={engine} />
           ))}
           <div className="row">
             <button type="button" className="btn" onClick={addSketch}>Add voice sketch</button>

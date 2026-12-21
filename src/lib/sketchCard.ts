@@ -1,5 +1,8 @@
 // Pure helpers for the Voice sketch card. No browser APIs, so Node tests can import them.
 import type { Journal, Sketch, SketchLayer } from "./journal.ts";
+import { audibleStems } from "./stems.ts";
+import { nudgeFrames, rotateSamples } from "./sketchTiming.ts";
+import { mixLayers } from "./wav.ts";
 
 /** "Layer 3", or "Layer 3 (cut short)". Skips numbers already used, since layers can be deleted. */
 export function nextLayerName(sketch: Sketch, cutShort: boolean): string {
@@ -51,5 +54,25 @@ export function resampleLinear(samples: Float32Array, from: number, to: number):
     const f = pos - i0;
     out[i] = samples[i0] * (1 - f) + samples[i1] * f;
   }
+  return out;
+}
+
+/**
+ * The mix for "Use as draft": only the layers you would hear (same mute/solo rule as stems), each at its
+ * volume and nudged, summed and repeated `passes` times. Null when nothing is audible.
+ */
+export function mixAudible(layers: (SketchLayer & { samples: Float32Array })[], sampleRate: number, passes = 1): Float32Array | null {
+  const audible = audibleStems(layers);
+  const parts = layers
+    .filter((l) => audible.has(l.id))
+    .map((l) => ({
+      samples: rotateSamples(l.samples, nudgeFrames(l.nudgeMs, sampleRate)),
+      // Same floor as playback: the bottom of the fader is silence.
+      gain: l.volumeDb <= -60 ? 0 : Math.pow(10, l.volumeDb / 20),
+    }));
+  if (parts.length === 0) return null;
+  const one = mixLayers(parts);
+  const out = new Float32Array(one.length * passes);
+  for (let p = 0; p < passes; p++) out.set(one, p * one.length);
   return out;
 }
