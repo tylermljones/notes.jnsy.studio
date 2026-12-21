@@ -40,3 +40,12 @@ Tick a task only once it's verified, and write how.
 - [ ] Journal page comfortable to write in at 375 px wide (fixes included)
 - [ ] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds
 - [ ] Parked decision: QR code (needs a new dependency, Tyler to approve first)
+
+## Milestone 6: pictures (later, after Milestones 1 to 5 work)
+
+Not started. Needs a short design first and Tyler's sign-off, because it adds a file-storage service (a new cost) and a way to encrypt and upload files.
+
+- [ ] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (Tyler to approve the service and cost)
+- [ ] Shrink and encrypt a picture on the device, upload it, with tests
+- [ ] Other device downloads, decrypts and shows it instead of "File is on your other device"
+- [ ] Stopping sync also deletes the stored pictures

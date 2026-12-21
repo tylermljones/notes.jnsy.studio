@@ -23,7 +23,7 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 ## Decisions to sign off
 
 1. **One link for the whole library**, not one per journal. A new journal started on the phone must reach the computer without setting anything up again.
-2. **Text only.** Names, briefs, notes, links, asset lists, audit notes, reflections, groups and ordering sync. Uploaded files, pictures, audio and video stay on the device they were added on (they're too heavy for a phone connection and the server's size limit). A synced item that has a file elsewhere shows "File is on your other device".
+2. **Text only first, pictures later.** Names, briefs, notes, links, asset lists, audit notes, reflections, groups and ordering sync. Uploaded files, pictures, audio and video stay on the device they were added on (they're too heavy for a phone connection and the server's size limit). A synced item that has a file elsewhere shows "File is on your other device". Pictures are planned as a later, separate milestone (Milestone 6 in the roadmap): a shrunk, encrypted copy of each picture so the other device can show it. Audio, video and PDFs stay on their own device.
 3. **Reuse the existing live link design.** The key sits after the `#`, the server only holds an encrypted copy, and it can't read your journals. The current code only carries audio notes, so the sync part needs generalising to carry journals.
 4. **Encrypted, in the Redis we already use.** No new database and no login. The server holds only a scrambled copy.
 5. **Journal sync never expires and has a bigger size cap.** Audio-note links keep their 90 days and 256 KB. Journal rooms stay until you stop sync, and the cap is raised (to about 2 MB) so a text library fits.
@@ -33,7 +33,7 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 ## Out of scope
 
 - Accounts, sign-in, or sharing a journal with other people.
-- Syncing files, pictures, audio or video.
+- Syncing audio, video or PDFs, and (until Milestone 6) pictures.
 - Syncing into the jnsy.studio `learning-journal.md` or blog posts. That's a separate project.
 - An installable app or offline opening of the page itself (the page still needs to load once with a connection).
 - Notifications, search, or editing history.
