@@ -109,7 +109,12 @@ test("the Group dropdown moves a journal, and deleting a group keeps its journal
   await expect(names(page, "zone-ungrouped")).toHaveText(["solo"]);
   await page.getByLabel("Group for solo").selectOption({ label: "Project" });
 
+  // Cancel throws the typing away: the next Edit starts from what is saved.
   await page.getByRole("button", { name: "Edit the group Project" }).click();
+  await page.getByLabel("Group name").fill("Never saved");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Edit the group Project" }).click();
+  await expect(page.getByLabel("Group name")).toHaveValue("Project");
   await page.getByLabel("Group name").fill("Renamed");
   await page.getByLabel("Description").fill("Now described");
   await page.getByRole("button", { name: "Save" }).click();
@@ -149,4 +154,22 @@ test("the keyboard can drag a journal between lists and reorder groups", async (
   await saved(page);
   await page.reload();
   await expect(groupNames(page)).toHaveText(["Target", "Other"]);
+});
+
+test("letting go over nothing puts a journal back where it was", async ({ page }) => {
+  await makeJournal(page, "stay");
+  await makeGroup(page, "Elsewhere");
+  const handle = page.getByRole("button", { name: "Move stay" });
+  const a = (await handle.boundingBox())!;
+  const target = (await page.getByText("Drag a journal here").boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 20, target.y + 10, { steps: 10 });
+  await expect(names(page, "zone-group")).toHaveText(["stay"]); // slid into the group while dragging
+  await page.keyboard.press("Escape"); // cancel
+  await page.mouse.up();
+  await expect(names(page, "zone-ungrouped")).toHaveText(["stay"]);
+  await saved(page);
+  await page.reload();
+  await expect(names(page, "zone-ungrouped")).toHaveText(["stay"]);
 });

@@ -163,6 +163,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
 
   const onDragStart = (e: DragStartEvent) => {
     beforeDrag.current = layout;
+    setError(null);
     setDragging({ kind: e.active.data.current?.kind, id: String(e.active.id).replace(/^g:/, "") });
   };
 
@@ -179,6 +180,8 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   const onDragEnd = async (e: DragEndEvent) => {
     setDragging(null);
     if (!layout) return;
+    // Let go over nothing: treat it as a cancel, so a journal that slid into another list goes back.
+    if (!e.over) return onDragCancel();
     let next = layout;
     if (e.active.data.current?.kind === "group" && e.over) {
       const from = layout.groups.indexOf(String(e.active.id).replace(/^g:/, ""));
@@ -196,6 +199,9 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
     setLayout(next);
     try {
       await saveLayout(next);
+      setError(null);
+    } catch {
+      setError("Couldn't save that move. Your browser may be blocking storage.");
     } finally {
       await refresh();
     }
@@ -458,6 +464,13 @@ function GroupSection({
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `g:${group.id}`, data: { kind: "group" } });
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
+  // Opening Edit always starts from what is saved, not from text typed before a Cancel.
+  useEffect(() => {
+    if (editing) {
+      setName(group.name);
+      setDescription(group.description);
+    }
+  }, [editing, group.name, group.description]);
   return (
     <section
       ref={setNodeRef}
