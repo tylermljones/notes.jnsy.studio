@@ -37,6 +37,14 @@ test("sections fold and unfold, keeping what was typed", async ({ page }) => {
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");
+
+  // Folds are remembered when the journal is reopened, and only for that journal.
+  await page.waitForTimeout(800); // debounced save
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.getByRole("button", { name: "1 Taste shopping", exact: true })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "Brief", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");
 });
 
 test("make a journal, fill the brief, and it survives a reload", async ({ page }) => {

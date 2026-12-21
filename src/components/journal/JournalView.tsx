@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
@@ -21,12 +21,26 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
   const { journal, update, saveError, missing, flush } = useJournal(id);
   const session = useAudioSession(journal, engine);
   const [folded, setFolded] = useState<Set<StageId>>(new Set());
-  const toggleFold = (sid: StageId) =>
-    setFolded((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(sid)) next.add(sid);
-      return next;
-    });
+  // View state, so it stays on this device and out of the journal (and sync).
+  const foldKey = `folded-stages:${id}`;
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(foldKey) ?? "[]");
+      if (Array.isArray(saved)) setFolded(new Set(saved.filter((s): s is StageId => STAGES.some((st) => st.id === s))));
+    } catch {
+      // Unreadable or blocked storage just means everything starts open.
+    }
+  }, [foldKey]);
+  const toggleFold = (sid: StageId) => {
+    const next = new Set(folded);
+    if (!next.delete(sid)) next.add(sid);
+    setFolded(next);
+    try {
+      localStorage.setItem(foldKey, JSON.stringify([...next]));
+    } catch {
+      // Not saving is fine; the fold still works for this visit.
+    }
+  };
 
   if (missing) {
     return (
