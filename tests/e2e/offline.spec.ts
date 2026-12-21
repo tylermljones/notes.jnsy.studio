@@ -30,6 +30,7 @@ test("update prompt waits for Reload", async ({ page }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   // First install claims the page, so wait for a controller before testing an update.
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await expect(page.getByRole("status").filter({ hasText: "New version ready." })).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as { __marker: string }).__marker = "still here";
   });
@@ -47,6 +48,41 @@ test("update prompt waits for Reload", async ({ page }) => {
   ]);
   await expect(page.getByText("New version ready.")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __marker?: string }).__marker)).toBeUndefined();
+  } finally {
+    fs.writeFileSync(swFile, original);
+  }
+});
+
+test("a second open tab is told to reload once the first has updated", async ({ context }) => {
+  const original = fs.readFileSync(swFile, "utf8");
+  try {
+    const a = await context.newPage();
+    await a.goto("/");
+    await a.evaluate(() => navigator.serviceWorker.ready);
+    await a.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const b = await context.newPage();
+    await b.goto("/");
+    await b.waitForFunction(() => !!navigator.serviceWorker.controller);
+    fs.writeFileSync(swFile, original + "\n// changed again\n");
+    for (const p of [a, b]) {
+      await p.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg!.update();
+      });
+      await expect(p.getByRole("status").filter({ hasText: "New version ready." })).toBeVisible();
+    }
+    await Promise.all([
+      a.waitForEvent("load"),
+      a.getByRole("button", { name: "Reload" }).click(),
+    ]);
+    const finish = b.getByRole("status").filter({ hasText: "Reload to finish updating." });
+    await expect(finish).toBeVisible();
+    await expect(b.getByText("New version ready.")).toHaveCount(0);
+    await Promise.all([
+      b.waitForEvent("load"),
+      finish.getByRole("button", { name: "Reload" }).click(),
+    ]);
+    await expect(b.getByRole("status")).toHaveCount(0);
   } finally {
     fs.writeFileSync(swFile, original);
   }
