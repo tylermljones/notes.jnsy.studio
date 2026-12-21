@@ -38,7 +38,7 @@ Tick a task only once it's verified, and write how.
 ## Milestone 5: phone
 
 - [x] Journal page comfortable to write in at 375 px wide (fixes included) (`tests/e2e/phone.spec.ts`: no sideways scroll, name field visible, all controls at least 32 px; full suite 46 pass, `npm test` 167 pass; screenshots looked at; 2026-12-22)
-- [ ] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds
+- [x] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds (Tyler tried it on his phone and said it works well, 2026-12-22)
 - [ ] Parked decision: QR code (needs a new dependency, Tyler to approve first)
 
 ## Milestone 6: pictures (later, after Milestones 1 to 5 work)
@@ -54,7 +54,7 @@ Not started. Needs a short design first and Tyler's sign-off, because it adds a 
 
 Not started. Needs a short design first and Tyler's sign-off. Today the page needs a connection to open; this makes it installable on a phone or computer and lets it open with no connection at all. Journals already live on the device, so once the page itself is cached, writing works offline.
 
-- [ ] Design: what gets cached (pages, scripts, fonts, analysis workers), how a new version replaces the old one without losing unsaved work, what shows offline for things that need the internet (pasted video players, sync, live links), and whether to hand-write the service worker or add a dependency (Tyler to approve any new dependency)
+- [x] Design: what gets cached (pages, scripts, fonts, analysis workers), how a new version replaces the old one without losing unsaved work, what shows offline for things that need the internet (pasted video players, sync, live links), and whether to hand-write the service worker or add a dependency (Tyler to approve any new dependency) (design section in `docs/design.md`, approved by Tyler 2026-12-22)
 - [ ] App manifest and icons: installs from Chrome on Windows and Android, and Safari on iPhone ("Add to Home Screen"), with the right name, icon and colours
 - [ ] Service worker caches the app; works with the existing security headers (CSP)
 - [ ] Update flow: a "New version ready, reload" prompt instead of silently swapping mid-session
@@ -62,3 +62,19 @@ Not started. Needs a short design first and Tyler's sign-off. Today the page nee
 - [ ] Playwright: load once, go offline, reload, open a journal, add an entry, and it's still there after going back online
 - [ ] Tyler installs it on his real phone, turns on flight mode, opens it and writes an entry
 - [x] README and `docs/` updated to match (README Journal sync section and layout, design.md screen row and decision; 2026-12-22)
+
+## Milestone 8: voice sketches for music journals (after Milestone 7)
+
+Not started. Design: [2026-12-22-voice-sketches-design.md](superpowers/specs/2026-12-22-voice-sketches-design.md), waiting on Tyler's approval. Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. Every take is its own layer.
+
+- [ ] Mic allowed on this site only (`microphone=(self)`), with the browser's permission prompt and phone voice processing turned off
+- [ ] Recording on the audio clock (AudioWorklet), saved as mono WAV, with tests for the WAV encoding
+- [ ] Timing maths: start time to position in the loop, delay correction and per-layer nudge, with tests
+- [ ] Sketch settings and layers stored on the journal; export, import, Markdown and sync carry them (audio shows "File is on your other device" elsewhere)
+- [ ] Voice sketch card in Asset creation: tempo, bars, click, count-in, record one pass, layers with volume, mute, solo, nudge and delete
+- [ ] A take cut short (call, tab closed, permission revoked) is still saved
+- [ ] "Use as draft" mixes the audible layers into the draft slot, asking before replacing one
+- [ ] Playwright with a fake mic: record two layers, both loop together in time
+- [ ] Tyler tries it on his real phone with headphones: three layers line up by ear, and offline works
+- [ ] README and `docs/` updated to match
+
