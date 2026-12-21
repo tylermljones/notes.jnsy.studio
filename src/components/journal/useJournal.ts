@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Journal } from "@/lib/journal";
+import { onRemoteApplied, registerEditor } from "@/lib/libraryEvents";
 import { loadJournal, saveJournal, StorageFullError } from "@/lib/journalDb";
 
 export type UpdateJournal = (fn: (j: Journal) => Journal) => void;
@@ -42,6 +43,17 @@ export function useJournal(id: string) {
       setJournal(j);
       setMissing(!j);
     });
+    // Sync can change this journal from another device: show the merged copy.
+    const offRemote = onRemoteApplied((ids) => {
+      if (!ids.includes(id) || dirty.current) return;
+      void loadJournal(id).then((j) => {
+        if (cancelled || dirty.current) return;
+        latest.current = j;
+        setJournal(j);
+        setMissing(!j);
+      });
+    });
+    const offEditor = registerEditor(id, { isDirty: () => dirty.current, flush });
     const onHide = () => {
       if (document.visibilityState === "hidden") void flush();
     };
@@ -49,6 +61,8 @@ export function useJournal(id: string) {
     window.addEventListener("pagehide", flush);
     return () => {
       cancelled = true;
+      offRemote();
+      offEditor();
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", flush);
       void flush();

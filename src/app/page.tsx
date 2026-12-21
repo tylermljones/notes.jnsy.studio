@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
 import { JournalList } from "@/components/journal/JournalList";
+import { useLibrarySync } from "@/components/journal/useLibrarySync";
 import { JournalView } from "@/components/journal/JournalView";
 import { CancelledError } from "@/lib/analyzeFile";
 import { deleteProject, listProjects, requestPersistence, saveProject, type Project, type ProjectSummary } from "@/lib/db";
@@ -27,6 +28,8 @@ type View =
   | { kind: "journal"; id: string };
 
 export default function Home() {
+  // Keeps journals in step across devices when sync is on. No screen yet; the status is for a later menu.
+  useLibrarySync();
   const engineRef = useRef<Engine | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [view, setView] = useState<View>({ kind: "library" });
