@@ -339,3 +339,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .stage-rail a.current { border-bottom-color: var(--accent); }
   .stage { scroll-margin-top: 48px; }
 }
+
+/* Update prompt */
+.update-banner { position: fixed; left: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 16px; padding: 10px 14px; border: 1px solid var(--rule-strong); border-left: 2px solid var(--accent); background: var(--panel); }
