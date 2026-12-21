@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { AssetsStage } from "./AssetsStage";
@@ -20,6 +20,13 @@ import { useJournal } from "./useJournal";
 export function JournalView({ id, engine, onClose }: { id: string; engine: Engine; onClose: () => void }) {
   const { journal, update, saveError, missing, flush } = useJournal(id);
   const session = useAudioSession(journal, engine);
+  const [folded, setFolded] = useState<Set<StageId>>(new Set());
+  const toggleFold = (sid: StageId) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(sid)) next.add(sid);
+      return next;
+    });
 
   if (missing) {
     return (
@@ -81,12 +88,23 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
         <StageRail journal={journal} />
         <div className="stages">
           {STAGES.map((s) => (
-            <section key={s.id} id={`stage-${s.id}`} className="stage" aria-labelledby={`stage-title-${s.id}`}>
+            <section key={s.id} id={`stage-${s.id}`} className={`stage${folded.has(s.id) ? " folded" : ""}`} aria-labelledby={`stage-title-${s.id}`}>
               <h2 id={`stage-title-${s.id}`} className="stage-title">
-                {s.step > 0 ? `${s.step} ` : ""}
-                {s.label}
+                <button
+                  type="button"
+                  className="fold-toggle"
+                  aria-expanded={!folded.has(s.id)}
+                  aria-controls={`stage-content-${s.id}`}
+                  onClick={() => toggleFold(s.id)}
+                >
+                  {s.step > 0 ? `${s.step} ` : ""}
+                  {s.label}
+                </button>
               </h2>
-              {sections[s.id]}
+              {/* Hidden, not unmounted, so audio and unsaved typing survive a fold. */}
+              <div id={`stage-content-${s.id}`} hidden={folded.has(s.id)} className="stage-content">
+                {sections[s.id]}
+              </div>
             </section>
           ))}
         </div>
