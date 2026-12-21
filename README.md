@@ -74,7 +74,7 @@ The same steps are written down as test vectors (`tests/fixtures/live-vectors.js
 
 ### Journal sync
 
-"Sync my journals" on the start screen makes a private link like `notes.jnsy.studio/#sync=<key>`. Open it on a second device, press "Join sync", and your journals appear there. The menu also shows a QR code of the link, so a phone can scan it instead of typing. After that, edits on either device show up on the other within a few seconds, and writing offline sends when you're back online. There is no account: the link is the key, so treat it like a password.
+"Sync my journals" on the start screen makes a private link like `notes.jnsy.studio/#sync=<key>`. Open it on a second device, press "Join sync", and your journals appear there. The menu also shows a QR code of the link, so a phone can scan it instead of typing. A phone's camera app opens links in the browser, never the installed app (iPhones can't do otherwise), so in the installed app use the join box under "Sync my journals": paste the link or press "Scan QR code". After that, edits on either device show up on the other within a few seconds, and writing offline sends when you're back online. There is no account: the link is the key, so treat it like a password.
 
 It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Only text syncs. Pictures, audio, video and PDFs stay on the device they were added on, and the other device shows "File is on your other device". If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copy and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
 
@@ -134,7 +134,9 @@ src/
   lib/syncLink.ts          Pure: build a sync link, decide join / same / replace
   lib/qrCode.ts            Pure: turn the sync link into QR code SVG path data
   app/api/sync/[room]/     The journal sync API route
+  lib/qrScan.ts            Pure: read a QR code out of camera pixels (jsqr)
   components/SyncMenu.tsx  Start screen sync menu: turn on, copy link, QR code, status, stop
+  components/JoinByLink.tsx  Join box (shown while sync is off): paste a link or scan a QR code
   app/api/live/[room]/     The live link API route
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock

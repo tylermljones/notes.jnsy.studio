@@ -19,7 +19,7 @@ Reuse the live link machinery (secret key in the `#`, encrypted blob in Redis, v
 | API route | `src/app/api/sync/[room]/route.ts` (new) | Same shape as the live route, with the journal settings. |
 | Sync loop | `src/lib/librarySync.ts` (new) | Fetch, merge, save locally, send. Copied from `liveSync.ts`: polls every 5 s while the page is visible, sends 600 ms after an edit. |
 | Local sync state | `src/lib/db.ts` | A new `syncState` store holding the key, server version and last agreed copy. Needs a database version bump with a migration. |
-| Screen | `src/components/SyncMenu.tsx` | Start screen, under the journal list: turn on sync, copy link (the link stays visible while sync is on), status, stop sync. Opening a `#sync=` link shows a "Join journal sync?" panel in `page.tsx` and does nothing until confirmed. |
+| Screen | `src/components/SyncMenu.tsx` | Start screen, under the journal list: turn on sync, copy link (the link stays visible while sync is on), status, stop sync. Opening a `#sync=` link shows a "Join journal sync?" panel in `page.tsx` and does nothing until confirmed. While sync is off, `JoinByLink.tsx` adds a box to paste a link or scan a QR code, which opens that same panel. |
 
 ## The library document
 
@@ -84,6 +84,7 @@ A "service worker" is a small script the browser runs between the page and the n
 
 ## Decision log
 
+- 2026-12-22: Added a join box (paste or camera scan) for the installed app. Why: a phone's camera app always opens links in the browser, never the installed app, and iPhones can't be made to. Scanning from inside the app avoids that. Used `jsqr` (about 130 KB, no dependencies) because the browser's own QR reader only exists in Chrome on Android. Both routes feed the existing confirm panel, so nothing joins without a yes.
 - 2026-12-22: Added a QR code for the sync link using `qrcode-generator`. Why: scanning is much easier than moving a long link to a phone, and the library is tiny, has no dependencies and draws plain SVG. Picked over the bigger `qrcode` package and over hand-writing an encoder (more risk of codes that won't scan).
 - 2026-12-21: Pictures will sync later as shrunk, encrypted copies in file storage (Milestone 6). Audio and video stay on their own device. Why: pictures are most of what's worth seeing on a phone, and small enough to be cheap. First version stays text only so it ships sooner.
 - 2026-12-21: Encrypted blob in existing Redis rather than a readable database. Safer (no login to get wrong, a leak shows nothing) and easier (the encryption already exists).

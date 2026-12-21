@@ -8,7 +8,7 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:4173",
     ...devices["Desktop Chrome"],
-    launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
+    launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
   },
   webServer: {
     command: "npx next start -p 4173",
