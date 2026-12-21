@@ -175,3 +175,211 @@ test.describe("on a phone", () => {
     expect(problems).toEqual([]);
   });
 });
+
+// ---- Two layers, the mic, deleting, drafts and offline (Task 8) ----
+
+/** Remember every mic track the app is given, so a test can check none is left running. */
+async function spyOnMic(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __tracks: MediaStreamTrack[] };
+    w.__tracks = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const s = await real(c);
+      w.__tracks.push(...s.getTracks());
+      return s;
+    };
+  });
+}
+const trackStates = (page: Page) => page.evaluate(() => (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.map((t) => t.readyState));
+
+async function freshQuickSketch(page: Page, name: string) {
+  await page.goto("/");
+  await newMusicJournal(page, name);
+  await page.evaluate(() => localStorage.setItem("voiceSketchHeadphonesSeen", "1"));
+  return addQuickSketch(page);
+}
+
+/** Record until the card holds `count` layers. */
+async function recordUntil(card: ReturnType<Page["getByTestId"]>, count: number) {
+  await card.getByRole("button", { name: "Record layer" }).click();
+  await expect(card.getByLabel("Layer name")).toHaveCount(count, { timeout: 15_000 });
+  await expect(card.getByRole("status")).toHaveText("");
+}
+
+type StoredLayer = { key: string; bytes: number; channels: number; bits: number; sampleRate: number; frames: number; peak: number };
+/** Every sketch layer file in IndexedDB, read straight from the app's database. */
+function storedLayers(page: Page): Promise<StoredLayer[]> {
+  return page.evaluate(
+    () =>
+      new Promise<StoredLayer[]>((resolve, reject) => {
+        const open = indexedDB.open("stem-notes");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const store = db.transaction("files").objectStore("files");
+          const keys = store.getAllKeys();
+          const vals = store.getAll();
+          vals.onsuccess = async () => {
+            const out: StoredLayer[] = [];
+            const ks = keys.result as string[];
+            for (let i = 0; i < ks.length; i++) {
+              if (!ks[i].includes("/sketch/")) continue;
+              const buf = await (vals.result[i] as Blob).arrayBuffer();
+              const v = new DataView(buf);
+              const frames = v.getUint32(40, true) / 2;
+              let peak = 0;
+              for (let f = 0; f < frames; f++) peak = Math.max(peak, Math.abs(v.getInt16(44 + f * 2, true)) / 32768);
+              out.push({ key: ks[i], bytes: buf.byteLength, channels: v.getUint16(22, true), bits: v.getUint16(34, true), sampleRate: v.getUint32(24, true), frames, peak });
+            }
+            db.close();
+            resolve(out);
+          };
+        };
+      }),
+  );
+}
+
+test("two layers are both exactly one loop long, not silent, and start on the same clock time", async ({ page }) => {
+  const errors = watchErrors(page);
+  // The engine only publishes its debug hook in a production build when this is set.
+  await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));
+  const card = await freshQuickSketch(page, "Two layers");
+  await recordUntil(card, 1);
+  await recordUntil(card, 2);
+
+  const layers = await storedLayers(page);
+  expect(layers).toHaveLength(2);
+  for (const l of layers) {
+    expect(l.channels).toBe(1);
+    expect(l.bits).toBe(16);
+    // 240 BPM, one bar: 4 beats of 0.25 s is exactly 1 s.
+    expect(l.frames).toBe(l.sampleRate);
+    expect(l.bytes).toBe(44 + l.frames * 2);
+    expect(l.peak).toBeGreaterThan(0.01); // the fake mic beeps, so a take is never silence
+  }
+
+  await card.getByRole("button", { name: "Play" }).click();
+  await expect(card.getByRole("button", { name: "Stop playing" })).toBeVisible();
+  const starts = await page.evaluate(() => [...window.__stemNotesSketchEngine!.lastStartTimes.entries()]);
+  expect(starts).toHaveLength(2);
+  expect(starts[0][1]).toBe(starts[1][1]); // exactly equal: one clock time for every lane
+  const ids = await page.evaluate(
+    () => new Promise<string[]>((res) => {
+      const o = indexedDB.open("stem-notes");
+      o.onsuccess = () => {
+        const g = o.result.transaction("journals").objectStore("journals").getAll();
+        g.onsuccess = () => { res((g.result[0].sketches[0].layers as { id: string }[]).map((l) => l.id)); o.result.close(); };
+      };
+    }),
+  );
+  expect(starts.map((s) => s[0]).sort()).toEqual([...ids].sort());
+  expect(errors).toEqual([]);
+});
+
+test("the microphone is never left on", async ({ page }) => {
+  await spyOnMic(page);
+  const card = await freshQuickSketch(page, "Mic off");
+  await recordUntil(card, 1);
+  let states = await trackStates(page);
+  expect(states.length).toBeGreaterThan(0);
+  expect(states.every((s) => s === "ended")).toBe(true);
+
+  // Stop in the middle of a take.
+  await card.getByRole("button", { name: "Record layer" }).click();
+  await expect(card.getByRole("status")).toHaveText("Recording", { timeout: 10_000 });
+  await page.waitForTimeout(300);
+  await card.getByRole("button", { name: "Stop" }).click();
+  await expect(card.getByLabel("Layer name")).toHaveCount(2, { timeout: 15_000 });
+  await expect(card.getByRole("status")).toHaveText("");
+  states = await trackStates(page);
+  expect(states).toHaveLength(2);
+  expect(states.every((s) => s === "ended")).toBe(true);
+});
+
+test("deleting a layer removes its audio and leaves the other one", async ({ page }) => {
+  const card = await freshQuickSketch(page, "Delete one");
+  await recordUntil(card, 1);
+  await recordUntil(card, 2);
+  const before = await storedLayers(page);
+  expect(before).toHaveLength(2);
+
+  // Mute and solo are plain toggles that persist on the layer.
+  await card.getByRole("button", { name: "Solo Layer 2" }).click();
+  await expect(card.getByRole("button", { name: "Solo Layer 2" })).toHaveAttribute("aria-pressed", "true");
+  await card.getByRole("button", { name: "Solo Layer 2" }).click();
+  await expect(card.getByRole("button", { name: "Solo Layer 2" })).toHaveAttribute("aria-pressed", "false");
+
+  page.once("dialog", (d) => void d.accept());
+  await card.getByRole("button", { name: "Delete Layer 1" }).click();
+  await expect(card.getByLabel("Layer name")).toHaveCount(1);
+  await expect(card.getByLabel("Layer name")).toHaveValue("Layer 2");
+  const after = await storedLayers(page);
+  expect(after).toHaveLength(1); // no orphan left behind
+  expect(before.map((l) => l.key)).toContain(after[0].key);
+  // Unlocked? No: one layer is still there, so the setup stays fixed.
+  await expect(card.getByLabel("BPM")).toBeDisabled();
+});
+
+test("Use as draft fills the draft slot, and replacing asks first", async ({ page }) => {
+  const errors = watchErrors(page);
+  const card = await freshQuickSketch(page, "Draft from sketch");
+  await expect(card.getByRole("button", { name: "Use as draft" })).toHaveCount(0); // nothing to mix yet
+  await recordUntil(card, 1);
+  await recordUntil(card, 2);
+
+  // Nothing audible: disabled, with a reason.
+  await card.getByRole("button", { name: "Mute Layer 1" }).click();
+  await card.getByRole("button", { name: "Mute Layer 2" }).click();
+  await expect(card.getByRole("button", { name: "Use as draft" })).toBeDisabled();
+  await expect(card.getByText("No layer is audible")).toBeVisible();
+  await card.getByRole("button", { name: "Mute Layer 1" }).click();
+  await card.getByRole("button", { name: "Mute Layer 2" }).click();
+
+  await card.getByRole("button", { name: "Use as draft" }).click(); // no draft yet, so no question
+  const draft = page.locator("#stage-draft");
+  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible({ timeout: 30_000 });
+  // The audit opens a waveform session for it.
+  const lane = page.locator('#stage-audit .wave-area[data-lane="mix"]');
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+
+  // With a draft in place the button asks first; saying no keeps everything.
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await card.getByRole("button", { name: "Use as draft" }).click();
+  await expect.poll(() => asked).toContain("audit notes");
+  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible();
+
+  // Saying yes replaces it with the new name.
+  await card.getByLabel("Sketch name").fill("Second idea");
+  page.once("dialog", (d) => void d.accept());
+  await card.getByRole("button", { name: "Use as draft" }).click();
+  await expect(draft.getByText("Second idea.wav")).toBeVisible({ timeout: 30_000 });
+  await expect(draft.getByText("Voice sketch 1.wav")).toHaveCount(0);
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("offline: a layer can still be recorded once the app is cached", async ({ page, context }) => {
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.waitForFunction(async () => {
+    for (const n of await caches.keys()) if ((await (await caches.open(n)).keys()).length > 5) return true;
+    return false;
+  });
+  await newMusicJournal(page, "Offline sketch");
+  await page.evaluate(() => localStorage.setItem("voiceSketchHeadphonesSeen", "1"));
+  await page.goto("/");
+  await expect(page.locator(".journal-open").first()).toContainText("Offline sketch");
+
+  await context.setOffline(true);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  const card = await addQuickSketch(page);
+  await recordUntil(card, 1);
+  expect(await storedLayers(page)).toHaveLength(1);
+  await context.setOffline(false);
+});
