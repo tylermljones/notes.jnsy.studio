@@ -314,6 +314,30 @@ test("Stop during the count-in saves nothing and leaves the mic off", async ({ p
   expect(states.every((s) => s === "ended")).toBe(true);
 });
 
+test("a number counts down during the count-in, with the click on or off", async ({ page }) => {
+  const card = await freshQuickSketch(page, "Countdown");
+  const status = card.getByRole("status");
+  // Click on: beats left. A bar at 240 BPM is about a second, so poll fast enough to catch it.
+  await card.getByRole("button", { name: "Record layer" }).click();
+  await expect(status).toHaveText(/^Count-in [1-4]$/, { timeout: 10_000 });
+  await expect(status).toHaveText("Recording", { timeout: 10_000 });
+  await expect(card.getByLabel("Layer name")).toHaveCount(1, { timeout: 15_000 });
+
+  // Click off, on a sketch with a loop already set: the wait is silent but still counted (in seconds).
+  await page.getByRole("button", { name: "Add voice sketch" }).click();
+  const second = page.getByTestId("voice-sketch").nth(1);
+  await second.getByLabel("Click").uncheck();
+  await second.getByRole("button", { name: "Record layer" }).click();
+  await expect(second.getByRole("status")).toHaveText("Recording");
+  await page.waitForTimeout(1000);
+  await second.getByRole("button", { name: "Stop" }).click();
+  await expect(second.getByLabel("Layer name")).toHaveCount(1, { timeout: 10_000 });
+  await second.getByRole("button", { name: "Record layer" }).click();
+  await expect(second.getByRole("status")).toHaveText(/^Count-in [1-9]$/, { timeout: 10_000 });
+  await second.getByRole("button", { name: "Stop" }).click();
+  await expect(second.getByLabel("Layer name")).toHaveCount(1);
+});
+
 test("deleting a layer removes its audio and leaves the other one", async ({ page }) => {
   const card = await freshQuickSketch(page, "Delete one");
   await recordUntil(card, 1);

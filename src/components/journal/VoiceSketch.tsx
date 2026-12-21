@@ -67,6 +67,8 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   const takeOpen = useRef(false);
   const wantCancel = useRef(false); // asked to end before the mic had opened, so end it the moment it does
   const unmounted = useRef(false);
+  const loopStartRef = useRef(0); // ctx time the take's loop begins, to count down to
+  const [countdown, setCountdown] = useState<number | null>(null);
 
   const editSketch = (patch: Partial<Sketch>) =>
     update((j) => ({ ...j, lastStage: "assets", sketches: (j.sketches ?? []).map((s) => (s.id === sketch.id ? { ...s, ...patch } : s)) }));
@@ -81,7 +83,8 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   const ensurePlayer = () => {
     if (playerRef.current) return playerRef.current;
     const p = new SketchPlayer();
-    p.onStateChange = (s) => {
+    p.onStateChange = (s, loopStart) => {
+      loopStartRef.current = loopStart;
       setPhase(s);
       // The take's end hook is only set just after this fires, hence the microtask.
       if (wantCancel.current && s !== "idle") queueMicrotask(() => p.cancel());
@@ -159,6 +162,26 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
       }
     };
   }, [cutShort]);
+
+  // Count down to the loop start. With the click on it counts beats (the same ones you hear); with it
+  // off there is nothing to hear, so it counts whole seconds. Drawn from the audio clock, not a timer's own count.
+  useEffect(() => {
+    if (phase !== "countIn") {
+      setCountdown(null);
+      return;
+    }
+    const tick = () => {
+      const p = playerRef.current;
+      if (!p) return;
+      const left = loopStartRef.current - p.ctx.currentTime;
+      const s = sketchRef.current;
+      const n = s.click ? Math.min(COUNT_IN_BEATS, Math.ceil((left * s.bpm) / 60)) : Math.ceil(left);
+      setCountdown(n >= 1 ? n : null);
+    };
+    tick();
+    const id = setInterval(tick, 50);
+    return () => clearInterval(id);
+  }, [phase]);
 
   const recording = phase !== "idle";
   const mode = recordMode(sketch);
@@ -286,7 +309,7 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
 
   const status =
     phase === "starting" ? "Opening the microphone…"
-    : phase === "countIn" ? "Count-in"
+    : phase === "countIn" ? (countdown ? `Count-in ${countdown}` : "Count-in")
     : phase === "recording" ? "Recording"
     : phase === "saving" ? "Saving…"
     : "";

@@ -378,7 +378,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .sketch-status.rec { color: var(--danger); font-weight: 600; }
 .sketch-status.count { font-weight: 600; }
 .sketch-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
-.sketch-status.count .sketch-dot { background: var(--text-2); }
 .sketch-notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--bg); }
 .sketch-notice p { margin: 0; flex: 1 1 200px; }
 .sketch-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
