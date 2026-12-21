@@ -17,7 +17,7 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 - On the computer: press "Sync my journals" and get a private link (and a QR code to scan with the phone).
 - On the phone: open the link. Your journals appear. From then on, writing on either device shows up on the other within a few seconds.
 - Nothing to sign into. The link is the key, so it's treated like a password and the app says so.
-- Works offline for writing. Changes send when you're back online.
+- Works offline for writing, including opening the app with no connection once it has loaded once (see Milestone 7 in [design.md](design.md)). Changes send when you're back online.
 - Never loses work. If both devices edit the same text, both versions are kept.
 
 ## Decisions to sign off
@@ -35,7 +35,6 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 - Accounts, sign-in, or sharing a journal with other people.
 - Syncing audio, video or PDFs, and (until Milestone 6) pictures.
 - Syncing into the jnsy.studio `learning-journal.md` or blog posts. That's a separate project.
-- An installable app or offline opening of the page itself (the page still needs to load once with a connection). Planned separately as Milestone 7 in the roadmap.
 - Notifications, search, or editing history.
 
 ## How we'll know it works

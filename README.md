@@ -78,6 +78,15 @@ The same steps are written down as test vectors (`tests/fixtures/live-vectors.js
 
 It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Only text syncs. Pictures, audio, video and PDFs stay on the device they were added on, and the other device shows "File is on your other device". If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copy and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
 
+### Install and use offline
+
+The app can be installed and opens with no connection. It needs one online visit first, so it can save itself to the device.
+
+- Chrome (Windows, Android): use the install icon in the address bar, or the menu's "Install app".
+- iPhone: in Safari, Share, then "Add to Home Screen".
+
+When a new version is ready you'll see "New version ready." and a Reload button. Nothing changes until you press it, so an update never interrupts what you're writing. Sync and pasted video or audio players still need a connection, and say so when you're offline. How it works is in [docs/design.md](docs/design.md).
+
 ### Where things are stored
 
 Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a music draft is also saved as a one-file audio session (`projects`, `audio`) that the audit opens. Everything stays in the browser, so it is per device and per browser: use Export journal for backups. Sessions from earlier versions upgrade in place and keep their notes.
@@ -96,7 +105,7 @@ Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a
 npm install
 npm run dev       # http://localhost:3000
 npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing, markers, live links
-npm run build     # production build
+npm run build     # production build, then writes public/sw.js (the offline worker, not committed)
 npm run test:e2e  # builds, then runs the Playwright browser tests against `next start`
 ```
 
@@ -140,6 +149,11 @@ src/
   components/Editor.tsx    Audit player: transport, notes list, shortcuts (also the old session view)
   components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen: journals, plus the older audio-notes flow (drop zone, recent sessions)
+  lib/useOnline.ts         Hook for the browser's online/offline state
+  components/AppUpdate.tsx Registers the offline worker and shows the "New version ready." prompt
+  app/manifest.ts          Web app manifest (name, colours, icons)
+public/icons/              App icons (made by scripts/make-icons.mjs)
+scripts/make-sw.mjs        Writes public/sw.js after the build, using swBuild.mjs and sw.template.js
 tests/*.test.ts            Unit tests
 tests/e2e/                 Playwright browser tests (some run two browsers on one live or sync link)
 ```
