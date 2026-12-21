@@ -270,3 +270,38 @@ test("sketches: a sketch deleted on one side but edited on the other is kept", (
   assert.equal(mergedSketches(base, deleted, edited)![0].bars, 8);
   assert.deepEqual(mergedSketches(base, deleted, base), []);
 });
+
+test("sketches: a side with layers keeps its setup even if the other side (no layers) changed it", () => {
+  // The setup is locked once there is a layer, so the layers' audio only fits the setup they were recorded with.
+  const base = doc([journal({ sketches: [sketch({ layers: [] })] })]);
+  const withLayer = doc([journal({ updatedAt: T1, sketches: [sketch({ bpm: 90, layers: [layer("l1")] })] })]);
+  const retimed = doc([journal({ updatedAt: T2, sketches: [sketch({ bpm: 120, bars: 2, click: false, layers: [] })] })]);
+  for (const out of [mergedSketches(base, withLayer, retimed), mergedSketches(base, retimed, withLayer)]) {
+    assert.equal(out![0].bpm, 90);
+    assert.equal(out![0].bars, 4);
+    assert.equal(out![0].click, true);
+    assert.deepEqual(out![0].layers.map((l) => l.id), ["l1"]);
+  }
+});
+
+test("sketches: with layers on both sides and different setups, the side with the older first layer wins", () => {
+  const base = doc([journal({ sketches: [sketch({ click: false, layers: [] })] })]);
+  const older = doc([journal({ updatedAt: T1, sketches: [sketch({ click: false, loopSeconds: 2, layers: [layer("la", { createdAt: 100 })] })] })]);
+  const newer = doc([journal({ updatedAt: T2, sketches: [sketch({ click: false, loopSeconds: 5, layers: [layer("lb", { createdAt: 200 })] })] })]);
+  for (const out of [mergedSketches(base, older, newer), mergedSketches(base, newer, older)]) {
+    assert.equal(out![0].loopSeconds, 2);
+    assert.deepEqual(out![0].layers.map((l) => l.id).sort(), ["la", "lb"]);
+  }
+  // Equal ages: the later journal wins.
+  const tieA = doc([journal({ updatedAt: T1, sketches: [sketch({ click: false, loopSeconds: 2, layers: [layer("la", { createdAt: 100 })] })] })]);
+  const tieB = doc([journal({ updatedAt: T2, sketches: [sketch({ click: false, loopSeconds: 5, layers: [layer("lb", { createdAt: 100 })] })] })]);
+  assert.equal(mergedSketches(base, tieA, tieB)![0].loopSeconds, 5);
+  assert.equal(mergedSketches(base, tieB, tieA)![0].loopSeconds, 5);
+});
+
+test("sketches: if every layer ends up deleted, the setup is unlocked and the side that changed it wins", () => {
+  const base = doc([journal({ sketches: [sketch({ bpm: 90 })] })]);
+  const cleared = doc([journal({ updatedAt: T1, sketches: [sketch({ bpm: 120, layers: [] })] })]);
+  assert.equal(mergedSketches(base, cleared, base)![0].bpm, 120);
+  assert.equal(mergedSketches(base, base, cleared)![0].bpm, 120);
+});

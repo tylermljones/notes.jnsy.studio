@@ -149,10 +149,10 @@ test("resolve keeps the state of a local layer that holds its audio", () => {
 
 test("mergeJournalCopies keeps sketches from a local edit and a stored remote change", () => {
   const loaded = withSketch();
-  const local = { ...loaded, sketches: [{ ...loaded.sketches![0], bpm: 120 }], updatedAt: 10 };
+  const local = { ...loaded, sketches: [{ ...loaded.sketches![0], name: "renamed here" }], updatedAt: 10 };
   const stored = { ...loaded, reflection: "elsewhere", updatedAt: 20 };
   const out = mergeJournalCopies(loaded, local, stored);
-  assert.equal(out.sketches?.[0].bpm, 120);
+  assert.equal(out.sketches?.[0].name, "renamed here");
   assert.deepEqual(out.sketches?.[0].layers.map((l) => l.id), ["l1", "l2"]);
   assert.equal(out.sketches?.[0].layers[0].fileElsewhere, undefined, "we hold the audio");
   assert.equal(out.reflection, "elsewhere");
@@ -160,5 +160,5 @@ test("mergeJournalCopies keeps sketches from a local edit and a stored remote ch
   const remote = { ...loaded, sketches: [{ ...loaded.sketches![0], layers: [...loaded.sketches![0].layers, { ...newLayer("far", 5), id: "l9" }] }], updatedAt: 30 };
   const out2 = mergeJournalCopies(loaded, local, remote);
   assert.deepEqual(out2.sketches?.[0].layers.map((l) => l.id), ["l1", "l2", "l9"]);
-  assert.equal(out2.sketches?.[0].bpm, 120);
+  assert.equal(out2.sketches?.[0].name, "renamed here");
 });
