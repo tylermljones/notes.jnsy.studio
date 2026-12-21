@@ -2,7 +2,9 @@ import "fake-indexeddb/auto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDB } from "idb";
-import { DB_NAME, DB_VERSION, deleteProject, listProjects, loadProject, saveProject, type Project } from "../src/lib/db.ts";
+import { DB_NAME, DB_VERSION, deleteProject, listProjects, loadProject, openStemNotesDB, saveProject, type Project } from "../src/lib/db.ts";
+import { clearSyncState, getSyncState, saveSyncState } from "../src/lib/syncState.ts";
+import { emptyLibrary } from "../src/lib/library.ts";
 
 const fakeAnalysis = (duration: number, channels: number) => ({
   version: 1 as const,
@@ -109,4 +111,45 @@ test("multi-stem save, load and delete by key range", async () => {
   assert.equal(await loadProject("p2"), null);
   // The migrated project's audio is untouched by the range delete.
   assert.ok(await loadProject("p1"));
+});
+
+test("a v4 database upgrades to v5: journals, groups and projects survive and syncState exists", async () => {
+  // Drop the database the tests above made (the open handle closes itself when asked to let go), then seed a v4 one.
+  await new Promise<void>((resolve, reject) => {
+    const r = indexedDB.deleteDatabase(DB_NAME);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+  });
+  const v4 = await openDB(DB_NAME, 4, {
+    upgrade(d) {
+      d.createObjectStore("projects", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
+      d.createObjectStore("audio");
+      d.createObjectStore("journals", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
+      d.createObjectStore("files");
+      d.createObjectStore("groups", { keyPath: "id" });
+    },
+  });
+  await v4.put("journals", { id: "j1", name: "kept" });
+  await v4.put("groups", { id: "g1", name: "group kept" });
+  await v4.put("projects", { id: "p9", name: "project kept" });
+  v4.close();
+
+  const raw = await openStemNotesDB();
+  assert.equal(raw.version, 5);
+  assert.ok(raw.objectStoreNames.contains("syncState"));
+  assert.equal(((await raw.get("journals", "j1")) as { name: string }).name, "kept");
+  assert.equal(((await raw.get("groups", "g1")) as { name: string }).name, "group kept");
+  assert.equal(((await raw.get("projects", "p9")) as { name: string }).name, "project kept");
+  raw.close();
+});
+
+test("syncState round trip: absent, saved, overwritten, cleared", async () => {
+  assert.equal(await getSyncState(), null);
+  await saveSyncState({ key: "k1", version: 0, base: null });
+  assert.deepEqual(await getSyncState(), { key: "k1", version: 0, base: null });
+  const base = emptyLibrary();
+  await saveSyncState({ key: "k1", version: 3, base });
+  assert.deepEqual(await getSyncState(), { key: "k1", version: 3, base });
+  await clearSyncState();
+  assert.equal(await getSyncState(), null);
 });

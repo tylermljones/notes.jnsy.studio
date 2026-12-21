@@ -6,6 +6,7 @@ import { downloadBlob } from "@/lib/download";
 import { exportJournal, exportJournalMarkdown, importJournal, importJournalMarkdown } from "@/lib/journalBackup";
 import { JournalFileError } from "@/lib/journalFile";
 import type { MarkdownProblem } from "@/lib/journalMarkdown";
+import { onRemoteApplied } from "@/lib/libraryEvents";
 import { JOURNAL_TYPES, newJournal, STAGES, type JournalType } from "@/lib/journal";
 import { deleteJournal, saveNewJournal, type JournalSummary } from "@/lib/journalDb";
 import { buildLayout, containerOf, moveJournal, moveWithin, UNGROUPED, type Layout } from "@/lib/journalBoard";
@@ -61,6 +62,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(() => onRemoteApplied(() => void refresh()), [refresh]);
 
   const create = async () => {
     try {
