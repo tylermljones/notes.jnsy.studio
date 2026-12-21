@@ -21,10 +21,15 @@ const dbToGain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 declare global {
   interface Window {
     __stemNotesEngine?: { lastStartTimes: Map<string, number>; engine?: Engine };
+    /** Same shape, for the voice sketch player's own engine. */
+    __stemNotesSketchEngine?: { lastStartTimes: Map<string, number>; engine?: Engine };
   }
 }
 
 export type Listening = "mix" | "ref";
+
+/** Which window property an engine publishes its debug hook on. */
+export type EngineHook = "__stemNotesEngine" | "__stemNotesSketchEngine";
 
 /**
  * Multi-stem playback on one AudioContext clock. Every stem starts on the same
@@ -54,8 +59,11 @@ export class Engine {
   private offset = 0; // track time at that moment
   playing = false;
   onEnded?: () => void;
+  /** This engine's debug hook object (null when the hook is off), so two engines never share start times. */
+  readonly hook: { lastStartTimes: Map<string, number>; engine?: Engine } | null = null;
 
-  constructor() {
+  /** `hook` picks which window property gets the debug hook, so a second engine doesn't clobber the audit's. */
+  constructor(options: { hook?: EngineHook } = {}) {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
@@ -68,7 +76,8 @@ export class Engine {
     // Debug hook for the browser test. Always on in dev; in a production build only when
     // localStorage.stemNotesDebug is "1", because the smoke test runs against the real build.
     if (typeof window !== "undefined" && (process.env.NODE_ENV !== "production" || localStorage.getItem("stemNotesDebug") === "1")) {
-      window.__stemNotesEngine = { lastStartTimes: new Map(), engine: this };
+      this.hook = { lastStartTimes: new Map(), engine: this };
+      window[options.hook ?? "__stemNotesEngine"] = this.hook;
     }
   }
 
@@ -144,7 +153,8 @@ export class Engine {
     return playTime(this.offset, this.ctx.currentTime - this.startedAt, this.duration, this.loopRange);
   }
 
-  async play() {
+  /** `at` is an exact ctx time to start on (the sketch recorder needs one), instead of "now + a short delay". */
+  async play(at?: number) {
     if (!this.lanes.length || this.playing) return;
     if (this.offset >= this.duration - 0.01 && !this.loopRange) this.offset = 0;
     this.offset = loopStartOffset(this.offset, this.loopRange);
@@ -174,8 +184,8 @@ export class Engine {
       this.offset = this.duration;
       this.onEnded?.();
     };
-    const when = this.ctx.currentTime + START_DELAY;
-    const starts = window.__stemNotesEngine?.lastStartTimes;
+    const when = at ?? this.ctx.currentTime + START_DELAY;
+    const starts = this.hook?.lastStartTimes;
     starts?.clear();
     for (const l of this.lanes) {
       // A stem shorter than the offset has nothing left to play, but still gets the same clock.

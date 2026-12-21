@@ -8,9 +8,9 @@ const files = ["/_next/static/chunks/b.js", "/_next/static/chunks/a.js"];
 const build = (over: { buildId?: string; files?: string[] } = {}): string =>
   buildServiceWorker({ template, buildId: "id1", files, ...over });
 
-test("lists every file plus the three fixed entries", () => {
+test("lists every file plus the fixed entries", () => {
   const out = build();
-  for (const f of [...files, "/", "/manifest.webmanifest", "/icon.svg"]) {
+  for (const f of [...files, "/", "/manifest.webmanifest", "/icon.svg", "/sketch-recorder.worklet.js"]) {
     assert.ok(out.includes(JSON.stringify(f)), f);
   }
 });
@@ -22,6 +22,7 @@ test("fixed entries come first, then sorted files", () => {
     "/",
     "/manifest.webmanifest",
     "/icon.svg",
+    "/sketch-recorder.worklet.js",
     "/_next/static/chunks/a.js",
     "/_next/static/chunks/b.js",
   ]);
@@ -46,4 +47,8 @@ test("no placeholders are left", () => {
   const out = build();
   assert.ok(!out.includes("__VERSION__"));
   assert.ok(!out.includes("__PRECACHE__"));
+});
+
+test("the voice sketch recorder worklet is precached so recording works offline", () => {
+  assert.ok(build({ files: [] }).includes('"/sketch-recorder.worklet.js"'));
 });

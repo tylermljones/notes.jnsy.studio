@@ -52,3 +52,26 @@ export function rotateSamples(samples: Float32Array, shiftFrames: number): Float
 export function beatTimes(bpm: number, bars: number, startTime: number): number[] {
   return Array.from({ length: bars * 4 }, (_, i) => startTime + (i * 60) / bpm);
 }
+
+export type ClickBeat = { time: number; accent: boolean };
+
+// Count-in beats end exactly one beat before loopStart, so the first pass beat lands on the loop start.
+// The accent marks the first beat of a bar, counted back from the loop start so the count-in
+// always finishes on beat 4 of a bar.
+export function clickSchedule(p: {
+  bpm: number;
+  bars: number;
+  loopStart: number;
+  countInBeats: number;
+  /** False for click-off sketches: no beats at all. */
+  click: boolean;
+}): ClickBeat[] {
+  if (!p.click) return [];
+  const beat = 60 / p.bpm;
+  const countIn = Array.from({ length: p.countInBeats }, (_, i) => ({
+    time: p.loopStart - (p.countInBeats - i) * beat,
+    accent: (p.countInBeats - i) % 4 === 0,
+  }));
+  const pass = beatTimes(p.bpm, p.bars, p.loopStart).map((time, i) => ({ time, accent: i % 4 === 0 }));
+  return [...countIn, ...pass];
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatTimes, captureWindow, cutWindow, loopSeconds, nudgeFrames, rotateSamples } from "../src/lib/sketchTiming.ts";
+import { beatTimes, captureWindow, clickSchedule, cutWindow, loopSeconds, nudgeFrames, rotateSamples } from "../src/lib/sketchTiming.ts";
 
 test("loopSeconds uses bars and bpm when the click is on", () => {
   assert.equal(loopSeconds({ bpm: 120, bars: 2, click: true }), 4);
@@ -79,4 +79,20 @@ test("beatTimes gives bars*4 evenly spaced times from the start", () => {
   assert.equal(t[0], 1);
   assert.equal(t[1], 1.5);
   assert.equal(t[7], 4.5);
+});
+
+test("clickSchedule: count-in ends one beat before the loop, accents on bar starts", () => {
+  const beats = clickSchedule({ bpm: 120, bars: 1, loopStart: 10, countInBeats: 4, click: true });
+  assert.deepEqual(beats.map((b) => b.time), [8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5]);
+  assert.deepEqual(beats.map((b) => b.accent), [true, false, false, false, true, false, false, false]);
+});
+
+test("clickSchedule: a short count-in still counts bars back from the loop start", () => {
+  const beats = clickSchedule({ bpm: 60, bars: 1, loopStart: 10, countInBeats: 2, click: true });
+  assert.deepEqual(beats.slice(0, 2).map((b) => b.accent), [false, false]);
+  assert.equal(beats[0].time, 8);
+});
+
+test("clickSchedule: click off gives no beats", () => {
+  assert.deepEqual(clickSchedule({ bpm: 90, bars: 2, loopStart: 5, countInBeats: 4, click: false }), []);
 });
