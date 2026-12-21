@@ -22,11 +22,11 @@ Tick a task only once it's verified, and write how.
 
 ## Milestone 3: syncing in the browser
 
-- [ ] `syncState` store and database migration (existing database tests still pass)
-- [ ] Sync loop: fetch, merge, save, send, retry, offline
-- [ ] Journal edits trigger a send; remote changes show without a refresh
-- [ ] Playwright, two browsers: a journal made in one appears in the other
-- [ ] Playwright: same brief edited offline in both, reconnect, both versions kept
+- [x] `syncState` store and database migration (v4 to v5 upgrade test and round-trip test in `tests/db.test.ts`; existing db tests pass, 2026-12-22)
+- [x] Sync loop: fetch, merge, save, send, retry, offline (`tests/librarySync.test.ts`, fake server on the real server logic; includes failed upload, 409, offline, too big, stopped room, 2026-12-22)
+- [x] Journal edits trigger a send; remote changes show without a refresh (`useLibrarySync`, `useJournal`, `JournalList`; checked by the two-browser test, 2026-12-22)
+- [x] Playwright, two browsers: a journal made in one appears in the other (`tests/e2e/sync.spec.ts` test 1, server only sees ciphertext; full suite 42 pass, 2026-12-22)
+- [x] Playwright: same brief edited offline in both, reconnect, both versions kept (`tests/e2e/sync.spec.ts` test 2, exactly one "Other version" per device, 2026-12-22)
 
 ## Milestone 4: the screen
 
@@ -49,3 +49,16 @@ Not started. Needs a short design first and Tyler's sign-off, because it adds a 
 - [ ] Shrink and encrypt a picture on the device, upload it, with tests
 - [ ] Other device downloads, decrypts and shows it instead of "File is on your other device"
 - [ ] Stopping sync also deletes the stored pictures
+
+## Milestone 7: installable app that opens offline (later, after Milestones 1 to 5 work)
+
+Not started. Needs a short design first and Tyler's sign-off. Today the page needs a connection to open; this makes it installable on a phone or computer and lets it open with no connection at all. Journals already live on the device, so once the page itself is cached, writing works offline.
+
+- [ ] Design: what gets cached (pages, scripts, fonts, analysis workers), how a new version replaces the old one without losing unsaved work, what shows offline for things that need the internet (pasted video players, sync, live links), and whether to hand-write the service worker or add a dependency (Tyler to approve any new dependency)
+- [ ] App manifest and icons: installs from Chrome on Windows and Android, and Safari on iPhone ("Add to Home Screen"), with the right name, icon and colours
+- [ ] Service worker caches the app; works with the existing security headers (CSP)
+- [ ] Update flow: a "New version ready, reload" prompt instead of silently swapping mid-session
+- [ ] Offline states: clear messages for sync, live links and pasted players when there's no connection
+- [ ] Playwright: load once, go offline, reload, open a journal, add an entry, and it's still there after going back online
+- [ ] Tyler installs it on his real phone, turns on flight mode, opens it and writes an entry
+- [ ] README and `docs/` updated to match
