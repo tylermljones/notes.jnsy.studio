@@ -360,3 +360,34 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .sync-warning { font-size: 12px; margin-top: 10px !important; }
 .sync-foot { margin-top: 10px !important; padding-top: 10px; border-top: 1px solid var(--rule); }
 .sync-foot .link.danger { color: var(--danger); }
+
+/* Voice sketches */
+.sketch-section { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.sketch-heading { margin: 0; font-weight: 600; }
+.sketch-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--rule); border-radius: 2px; background: var(--panel); }
+.sketch-head { display: flex; align-items: flex-end; gap: 12px; }
+.sketch-name { flex: 1; min-width: 0; }
+.sketch-setup { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.sketch-num { display: flex; flex-direction: column; gap: 4px; width: 84px; }
+.sketch-num input, .sketch-nudge input, .sketch-layer-name { box-sizing: border-box; min-height: 36px; width: 100%; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 2px; padding: 4px 8px; }
+.sketch-click { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.sketch-click input { width: 20px; height: 20px; }
+.sketch-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sketch-controls .btn { min-height: 40px; min-width: 96px; }
+.sketch-status { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; }
+.sketch-status.rec { color: var(--danger); font-weight: 600; }
+.sketch-status.count { font-weight: 600; }
+.sketch-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+.sketch-status.count .sketch-dot { background: var(--text-2); }
+.sketch-notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--bg); }
+.sketch-notice p { margin: 0; flex: 1 1 200px; }
+.sketch-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sketch-layer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.sketch-layer-name { flex: 1 1 100%; }
+.sketch-vol { flex: 1 1 120px; min-width: 0; min-height: 36px; }
+.sketch-ms { min-width: 36px; min-height: 36px; padding: 0 8px; }
+.sketch-ms[aria-pressed="true"] { border-color: var(--accent); background: var(--bg); font-weight: 700; }
+.sketch-nudge { display: flex; align-items: center; gap: 6px; width: 140px; }
+.sketch-nudge .field-label { white-space: nowrap; }
+.sketch-nudge input { width: 70px; }
+.sketch-elsewhere { flex: 1; }

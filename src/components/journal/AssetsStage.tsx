@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { Asset, JournalType } from "@/lib/journal";
+import { newSketch, type Asset, type JournalType } from "@/lib/journal";
 import { deleteFile, putFile } from "@/lib/journalDb";
 import type { StageProps } from "./stage";
+import { VoiceSketch } from "./VoiceSketch";
 
 const KIND_HINTS: Record<JournalType, string> = {
   music: "drums, bass, vocal, synth, sample",
@@ -25,6 +26,9 @@ export function AssetsStage({ journal, update }: StageProps) {
       lastStage: "assets",
       assets: [...j.assets, { id: crypto.randomUUID(), name: "", kind: "", why: "", hasFile: false, createdAt: Date.now() }],
     }));
+
+  const addSketch = () =>
+    update((j) => ({ ...j, lastStage: "assets", sketches: [...(j.sketches ?? []), newSketch(`Voice sketch ${(j.sketches?.length ?? 0) + 1}`)] }));
 
   const remove = async (a: Asset) => {
     if (a.hasFile) await deleteFile(journal.id, `asset/${a.id}`);
@@ -92,6 +96,18 @@ export function AssetsStage({ journal, update }: StageProps) {
       <div className="row">
         <button type="button" className="btn" onClick={add}>Add asset</button>
       </div>
+      {journal.type === "music" && (
+        <section className="sketch-section" aria-label="Voice sketches">
+          <p className="sketch-heading">Voice sketches</p>
+          <p className="muted">Hum or sing a part, loop it, then layer more on top.</p>
+          {(journal.sketches ?? []).map((s) => (
+            <VoiceSketch key={s.id} journal={journal} sketch={s} update={update} />
+          ))}
+          <div className="row">
+            <button type="button" className="btn" onClick={addSketch}>Add voice sketch</button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
