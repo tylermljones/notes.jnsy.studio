@@ -58,6 +58,10 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
   const modeRef = useRef<"free" | "pass">("pass");
   const loadedSig = useRef("");
   const chain = useRef<Promise<void>>(Promise.resolve());
+  // Cut-short handling: a take is open from pressing Record until its layer is saved.
+  const takeOpen = useRef(false);
+  const wantCancel = useRef(false); // asked to end before the mic had opened, so end it the moment it does
+  const unmounted = useRef(false);
 
   const editSketch = (patch: Partial<Sketch>) =>
     update((j) => ({ ...j, lastStage: "assets", sketches: (j.sketches ?? []).map((s) => (s.id === sketch.id ? { ...s, ...patch } : s)) }));
@@ -72,7 +76,11 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
   const ensurePlayer = () => {
     if (playerRef.current) return playerRef.current;
     const p = new SketchPlayer();
-    p.onStateChange = (s) => setPhase(s === "idle" ? "idle" : s);
+    p.onStateChange = (s) => {
+      setPhase(s);
+      // The take's end hook is only set just after this fires, hence the microtask.
+      if (wantCancel.current && s !== "idle") queueMicrotask(() => p.cancel());
+    };
     playerRef.current = p;
     return p;
   };
@@ -114,13 +122,38 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
     if (playerRef.current) void loadLayers(playerRef.current);
   }, [sig, loadLayers]);
 
-  useEffect(
-    () => () => {
-      playerRef.current?.dispose();
-      playerRef.current = null;
-    },
-    [],
-  );
+  // A take that ends by itself must still be kept: the page is hidden or closed (tab switch, phone call,
+  // locking the phone) or the card is going away. Cancelling resolves the take with what was captured,
+  // and startTake saves that as "Layer N (cut short)".
+  const cutShort = useCallback(() => {
+    if (!takeOpen.current) return;
+    wantCancel.current = true;
+    playerRef.current?.cancel();
+  }, []);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") cutShort();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", cutShort);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", cutShort);
+    };
+  }, [cutShort]);
+
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      if (takeOpen.current) cutShort(); // startTake saves it, then disposes the player
+      else {
+        playerRef.current?.dispose();
+        playerRef.current = null;
+      }
+    };
+  }, [cutShort]);
 
   const recording = phase !== "idle";
   const mode = recordMode(sketch);
@@ -131,6 +164,17 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
     setNotice(false);
     setPhase("starting");
     const p = ensurePlayer();
+    takeOpen.current = true;
+    wantCancel.current = false;
+    const finish = () => {
+      takeOpen.current = false;
+      wantCancel.current = false;
+      // The card left the screen mid-take; the player was kept alive only to finish this.
+      if (unmounted.current) {
+        p.dispose();
+        if (playerRef.current === p) playerRef.current = null;
+      }
+    };
     modeRef.current = recordMode(sketchRef.current);
     let take;
     try {
@@ -138,12 +182,14 @@ export function VoiceSketch({ journal, sketch, update }: { journal: Journal; ske
       const s = sketchRef.current;
       take = modeRef.current === "free" ? await p.recordFree() : await p.recordPass({ sketch: s, countInBeats: COUNT_IN_BEATS });
     } catch (e) {
+      finish();
       setPhase("idle");
       setError(e instanceof Error ? e.message : "Couldn't start recording.");
       return;
     }
     setPhase("saving");
     const err = await saveTake({ journalId: journal.id, sketchId: sketchRef.current.id, take, update: updateRef.current });
+    finish();
     setPhase("idle");
     setError(err);
   };
