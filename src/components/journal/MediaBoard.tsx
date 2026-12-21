@@ -5,6 +5,7 @@ import { embedFor } from "@/lib/embeds";
 import { itemHasFile, MAX_AUDIO_BYTES, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO_BYTES, safeUrl, type TasteItem } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
 import { AUDIO_ACCEPT, isAudioFileName } from "@/lib/stems";
+import { useOnline } from "@/lib/useOnline";
 
 const hostOf = (url: string) => {
   try {
@@ -111,6 +112,7 @@ const ELSEWHERE = "File is on your other device";
 
 /** A board of links (with previews and players), images, audio, PDFs and (optionally) screen recordings, kept in the browser. Used for the mood board and the release evidence. */
 export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allowVideo, testId, refusal }: Props) {
+  const online = useOnline();
   const [address, setAddress] = useState("");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
@@ -326,7 +328,9 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
                     <div className="taste-missing muted">{t.fileElsewhere ? ELSEWHERE : "File missing"}</div>
                   ))}
                 {embed &&
-                  (playing.has(t.id) ? (
+                  (!online ? (
+                    <p className="muted taste-missing">Needs a connection to play.</p>
+                  ) : playing.has(t.id) ? (
                     <iframe
                       className="taste-embed"
                       src={embed.src}

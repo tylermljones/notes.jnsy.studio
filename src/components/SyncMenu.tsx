@@ -6,6 +6,7 @@ import { onSyncStateChange } from "@/lib/libraryEvents";
 import { startLibrarySync, stopLibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
 import { getSyncState } from "@/lib/syncState";
 import { syncLinkFor } from "@/lib/syncLink";
+import { useOnline } from "@/lib/useOnline";
 
 const HIDE_KEY = "stemNotes.syncMenuHidden";
 const WARNING = "This link is like a password: anyone who has it can read and change your journals. The server only holds an encrypted copy it can't read.";
@@ -28,6 +29,7 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const online = useOnline();
   // Remembered per browser, so a linked device can keep the box out of the way.
   const [hidden, setHidden] = useState(false);
   useEffect(() => setHidden(localStorage.getItem(HIDE_KEY) === "1"), []);
@@ -124,6 +126,7 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
           <p>
             <Pill status={status} /> <span className="muted">Journal sync is on.</span>
           </p>
+          {!online && <p className="muted">You&apos;re offline. Journals save on this device and send when you&apos;re back.</p>}
           <p className="muted">{WARNING}</p>
           <p>
             <button type="button" className="btn" onClick={() => void copy()}>

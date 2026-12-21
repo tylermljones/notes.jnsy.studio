@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test("manifest and icons are served", async ({ request }) => {
   const res = await request.get("/manifest.webmanifest");
@@ -50,4 +50,92 @@ test("update prompt waits for Reload", async ({ page }) => {
   } finally {
     fs.writeFileSync(swFile, original);
   }
+});
+
+// Offline tests need the worker in charge of the page and its cache full before the network goes.
+async function readyForOffline(page: Page) {
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.waitForFunction(async () => {
+    const names = await caches.keys();
+    for (const n of names) {
+      const cache = await caches.open(n);
+      if ((await cache.keys()).length > 5) return true;
+    }
+    return false;
+  });
+}
+
+test("opens offline and keeps writing", async ({ page, context }) => {
+  await readyForOffline(page);
+  await page.getByRole("button", { name: "New journal" }).click();
+  await page.getByLabel("Journal name").fill("Offline journal");
+  await page.getByRole("button", { name: "Create journal" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.locator(".journal-open").first()).toContainText("Offline journal");
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator(".journal-open").first()).toContainText("Offline journal");
+  await page.locator(".journal-open").first().click();
+  await page.getByLabel("The idea").fill("Written with no connection");
+  await page.waitForTimeout(800); // debounced save
+  await context.setOffline(false);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(page.getByLabel("The idea")).toHaveValue("Written with no connection");
+});
+
+test("offline with a link hash and query", async ({ page, context }) => {
+  await readyForOffline(page);
+  await context.setOffline(true);
+  await page.goto("/?x=1#nothing");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New journal" })).toBeVisible();
+});
+
+test("api is never cached", async ({ page }) => {
+  await readyForOffline(page);
+  const urls = await page.evaluate(async () => {
+    const out: string[] = [];
+    for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) out.push(r.url);
+    return out;
+  });
+  expect(urls.length).toBeGreaterThan(0);
+  expect(urls.filter((u) => new URL(u).pathname.startsWith("/api/"))).toEqual([]);
+});
+
+test("sync menu and players say so when offline", async ({ page, context }) => {
+  await page.route("**/api/preview*", (route) => route.fulfill({ json: { title: "A great video", site: "YouTube" } }));
+  await readyForOffline(page);
+  await page.getByRole("button", { name: "New journal" }).click();
+  await page.getByLabel("Journal name").fill("Offline notices");
+  await page.getByRole("button", { name: "Create journal" }).click();
+  const taste = page.locator("#stage-taste");
+  await taste.getByLabel("Link address").fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  await taste.getByRole("button", { name: "Add link" }).click();
+  await expect(taste.getByRole("link", { name: "A great video" })).toBeVisible();
+  await expect(taste.getByRole("button", { name: "Play A great video" })).toBeVisible();
+  await page.waitForTimeout(800); // debounced save
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(page.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+
+  await context.setOffline(true);
+  await expect(page.getByText("You're offline. Journals save on this device and send when you're back.")).toBeVisible();
+
+  await page.locator(".journal-open").first().click();
+  await expect(taste.getByText("Needs a connection to play.")).toBeVisible();
+  await expect(taste.locator("iframe")).toHaveCount(0);
+  await expect(taste.getByRole("button", { name: "Play A great video" })).toHaveCount(0);
+  await expect(taste.getByRole("link", { name: "A great video" })).toHaveAttribute("href", /youtube\.com/);
+
+  await context.setOffline(false);
+  await expect(taste.getByRole("button", { name: "Play A great video" })).toBeVisible();
+  await page.goto("/");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Stop sync" }).click();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
 });
