@@ -32,7 +32,7 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 
 ## Voice sketches (Milestone 8)
 
-In scope: music journals get "Voice sketches" in Asset creation. Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. A journal can hold several sketches, and every take is its own layer. The microphone is used only while recording, it works offline, and the sketch can be turned into the draft with "Use as draft". The full intent, goals and anti-goals are in [the voice sketches design](superpowers/specs/2026-12-22-voice-sketches-design.md). How it is built is in [design.md](design.md).
+In scope: music journals get "Voice sketches" in Asset creation. Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. A journal can hold several sketches, and every take is its own layer. The microphone is used only while recording, it works offline. Each sketch is one section of the song (Verse, Chorus) with its own notes. The full intent, goals and anti-goals are in [the voice sketches design](superpowers/specs/2026-12-22-voice-sketches-design.md). How it is built is in [design.md](design.md).
 
 Sketch names, settings and layer names sync like other journal text. The layer audio stays on the device that recorded it, like other files.
 

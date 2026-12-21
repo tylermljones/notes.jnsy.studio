@@ -14,7 +14,7 @@ const KIND_HINTS: Record<JournalType, string> = {
 };
 
 /** What the project is made from, and why each piece earns its place. */
-export function AssetsStage({ journal, update, engine }: AudioStageProps) {
+export function AssetsStage({ journal, update }: AudioStageProps) {
   const [message, setMessage] = useState<string | null>(null);
 
   const edit = (id: string, patch: Partial<Asset>) =>
@@ -27,8 +27,22 @@ export function AssetsStage({ journal, update, engine }: AudioStageProps) {
       assets: [...j.assets, { id: crypto.randomUUID(), name: "", kind: "", why: "", hasFile: false, createdAt: Date.now() }],
     }));
 
+  // A song keeps one tempo, so a new section starts from the last card's BPM and click.
   const addSketch = () =>
-    update((j) => ({ ...j, lastStage: "assets", sketches: [...(j.sketches ?? []), newSketch(`Voice sketch ${(j.sketches?.length ?? 0) + 1}`)] }));
+    update((j) => {
+      const all = j.sketches ?? [];
+      return { ...j, lastStage: "assets", sketches: [...all, newSketch(`Voice sketch ${all.length + 1}`, Date.now(), all[all.length - 1])] };
+    });
+
+  const moveSketch = (id: string, by: -1 | 1) =>
+    update((j) => {
+      const all = [...(j.sketches ?? [])];
+      const from = all.findIndex((s) => s.id === id);
+      const to = from + by;
+      if (from < 0 || to < 0 || to >= all.length) return j;
+      [all[from], all[to]] = [all[to], all[from]];
+      return { ...j, lastStage: "assets", sketches: all };
+    });
 
   const remove = async (a: Asset) => {
     if (a.hasFile) await deleteFile(journal.id, `asset/${a.id}`);
@@ -99,9 +113,15 @@ export function AssetsStage({ journal, update, engine }: AudioStageProps) {
       {journal.type === "music" && (
         <section className="sketch-section" aria-label="Voice sketches">
           <p className="sketch-heading">Voice sketches</p>
-          <p className="muted">Hum or sing a part, loop it, then layer more on top.</p>
-          {(journal.sketches ?? []).map((s) => (
-            <VoiceSketch key={s.id} journal={journal} sketch={s} update={update} engine={engine} />
+          <p className="muted">Hum or sing a part, loop it, then layer more on top. Use one card per section of the song.</p>
+          {(journal.sketches ?? []).map((s, i, all) => (
+            <VoiceSketch
+              key={s.id}
+              journal={journal}
+              sketch={s}
+              update={update}
+              onMove={{ up: i > 0 ? () => moveSketch(s.id, -1) : undefined, down: i < all.length - 1 ? () => moveSketch(s.id, 1) : undefined }}
+            />
           ))}
           <div className="row">
             <button type="button" className="btn" onClick={addSketch}>Add voice sketch</button>

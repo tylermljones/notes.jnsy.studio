@@ -3,13 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sketchSlot, type Journal, type Sketch, type SketchLayer } from "@/lib/journal";
 import { deleteFile, getFile } from "@/lib/journalDb";
-import { addDraft, removeDraft } from "@/lib/draft";
-import type { Engine } from "@/lib/engine";
-import { mixAudible, recordMode, removeLayerFromSketch, resampleLinear, setupLocked } from "@/lib/sketchCard";
-import { audibleStems } from "@/lib/stems";
+import { removeLayerFromSketch, resampleLinear, setupLocked } from "@/lib/sketchCard";
 import { loopSeconds } from "@/lib/sketchTiming";
 import { SketchPlayer } from "@/lib/sketchPlayer";
-import { decodeWavMono, encodeWav } from "@/lib/wav";
+import { decodeWavMono } from "@/lib/wav";
 import { saveTake } from "./sketchSave";
 import type { UpdateJournal } from "./useJournal";
 
@@ -45,14 +42,12 @@ function NumberField({ label, value, min, max, step = 1, disabled, onCommit }: {
 }
 
 /** One voice sketch: a loop you record layers onto, one pass at a time. */
-export function VoiceSketch({ journal, sketch, update, engine }: { journal: Journal; sketch: Sketch; update: UpdateJournal; engine: Engine }) {
+export function VoiceSketch({ journal, sketch, update, onMove }: { journal: Journal; sketch: Sketch; update: UpdateJournal; onMove?: { up?: () => void; down?: () => void } }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   const [missing, setMissing] = useState<Set<string>>(new Set());
-  const [makingDraft, setMakingDraft] = useState(false);
-  const [draftMessage, setDraftMessage] = useState<string | null>(null);
 
   // The card is async-heavy, so handlers read the newest props through refs rather than stale closures.
   const sketchRef = useRef(sketch);
@@ -60,7 +55,6 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   const updateRef = useRef(update);
   updateRef.current = update;
   const playerRef = useRef<SketchPlayer | null>(null);
-  const modeRef = useRef<"free" | "pass">("pass");
   const loadedSig = useRef("");
   const chain = useRef<Promise<void>>(Promise.resolve());
   // Cut-short handling: a take is open from pressing Record until its layer is saved.
@@ -94,13 +88,13 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   };
 
   // Layers whose audio lives on another device have no file here, so they're never loaded.
-  const sig = `${loopSeconds(sketch)}|${sketch.layers.map((l) => `${l.id}:${l.nudgeMs}:${l.fileElsewhere ? 1 : 0}`).join(",")}`;
+  const sig = `${loopSeconds(sketch)}|${sketch.layers.map((l) => `${l.id}:${l.fileElsewhere ? 1 : 0}`).join(",")}`;
 
   /** Read each layer's WAV and hand them to the player. Does nothing if what's loaded is already current. */
   const loadLayers = useCallback((p: SketchPlayer) => {
     chain.current = chain.current.then(async () => {
       const s = sketchRef.current;
-      const want = `${loopSeconds(s)}|${s.layers.map((l) => `${l.id}:${l.nudgeMs}:${l.fileElsewhere ? 1 : 0}`).join(",")}`;
+      const want = `${loopSeconds(s)}|${s.layers.map((l) => `${l.id}:${l.fileElsewhere ? 1 : 0}`).join(",")}`;
       if (want === loadedSig.current) return;
       const buffers = new Map<string, Float32Array>();
       const gone = new Set<string>();
@@ -125,7 +119,7 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
     return chain.current;
   }, [journal.id]);
 
-  // Layers added, removed or nudged: reload (only once a player exists, i.e. after the first Play/Record).
+  // Layers added or removed: reload (only once a player exists, i.e. after the first Play/Record).
   useEffect(() => {
     if (playerRef.current) void loadLayers(playerRef.current);
   }, [sig, loadLayers]);
@@ -184,7 +178,6 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   }, [phase]);
 
   const recording = phase !== "idle";
-  const mode = recordMode(sketch);
   const playable = sketch.layers.some((l) => !l.fileElsewhere && !missing.has(l.id));
 
   const startTake = async () => {
@@ -203,12 +196,10 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
         if (playerRef.current === p) playerRef.current = null;
       }
     };
-    modeRef.current = recordMode(sketchRef.current);
     let take;
     try {
       await loadLayers(p);
-      const s = sketchRef.current;
-      take = modeRef.current === "free" ? await p.recordFree() : await p.recordPass({ sketch: s, countInBeats: COUNT_IN_BEATS });
+      take = await p.recordPass({ sketch: sketchRef.current, countInBeats: COUNT_IN_BEATS });
     } catch (e) {
       finish();
       setPhase("idle");
@@ -232,11 +223,8 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
   };
 
   const stopTake = () => {
-    const p = playerRef.current;
-    if (!p) return;
-    // Free takes end by pressing Stop (that length is the loop). A pass stopped early is cut short.
-    if (modeRef.current === "free") p.finish();
-    else p.cancel();
+    // A pass stopped early is kept as "(cut short)".
+    playerRef.current?.cancel();
   };
 
   const togglePlay = async () => {
@@ -250,49 +238,6 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
     await loadLayers(p);
     await p.play();
     setPlaying(true);
-  };
-
-  // Same rule as the stems: any solo means only soloed layers are heard. A heard layer with no file here can't be mixed.
-  const audible = audibleStems(sketch.layers);
-  const heard = sketch.layers.filter((l) => audible.has(l.id));
-  const heardElsewhere = heard.some((l) => l.fileElsewhere || missing.has(l.id));
-  const draftHint =
-    sketch.layers.length === 0 ? "Record a layer first."
-    : heard.length === 0 ? "No layer is audible. Unmute a layer first."
-    : heardElsewhere ? "A layer you can hear has its file on your other device."
-    : "";
-
-  const useAsDraft = async () => {
-    setDraftMessage(null);
-    const previous = journal;
-    if (previous.draft && !window.confirm("Using this as the draft replaces the current draft and removes its audit notes. Carry on?")) return;
-    setMakingDraft(true);
-    try {
-      const layers: (SketchLayer & { samples: Float32Array })[] = [];
-      let rate = 0;
-      for (const l of sketch.layers) {
-        if (!audible.has(l.id)) continue;
-        const blob = await getFile(journal.id, sketchSlot(sketch.id, l.id));
-        if (!blob) throw new Error(`${l.name || "A layer"}'s audio is missing on this device.`);
-        const wav = decodeWavMono(await blob.arrayBuffer());
-        rate ||= wav.sampleRate;
-        layers.push({ ...l, samples: resampleLinear(wav.samples, wav.sampleRate, rate) });
-      }
-      const mixed = mixAudible(layers, rate);
-      if (!mixed) throw new Error("No layer is audible.");
-      // File names can't hold slashes, and a leading dot would be skipped as a hidden file.
-      const base = (sketch.name.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/^\.+/, "").trim()) || "Voice sketch";
-      const file = new File([encodeWav(mixed, rate)], `${base}.wav`, { type: "audio/wav" });
-      const { draft } = await addDraft(journal, file, engine, () => {}, new AbortController().signal);
-      // The old draft goes only once the new one is safely in, so a failure keeps it.
-      if (previous.draft) await removeDraft(previous);
-      // A new draft starts a fresh audit: the old draft's notes no longer line up with it.
-      updateRef.current((j) => ({ ...j, lastStage: "draft", draft, auditNotes: [] }));
-    } catch (e) {
-      setDraftMessage(e instanceof Error && e.message ? e.message : "Couldn't make the draft.");
-    } finally {
-      setMakingDraft(false);
-    }
   };
 
   const removeLayer = async (l: SketchLayer) => {
@@ -323,21 +268,39 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
           <span className="field-label">Sketch name</span>
           <input value={sketch.name} onChange={(e) => editSketch({ name: e.target.value })} />
         </label>
+        <button type="button" className="link" aria-label={`Move ${sketch.name || "voice sketch"} up`} onClick={onMove?.up} disabled={!onMove?.up || recording}>
+          Up
+        </button>
+        <button type="button" className="link" aria-label={`Move ${sketch.name || "voice sketch"} down`} onClick={onMove?.down} disabled={!onMove?.down || recording}>
+          Down
+        </button>
         <button type="button" className="link danger" aria-label={`Delete ${sketch.name || "voice sketch"}`} onClick={() => void removeSketch()} disabled={recording}>
           Delete sketch
         </button>
       </div>
 
+      <label className="field sketch-notes">
+        <span className="field-label">Notes</span>
+        <textarea
+          rows={2}
+          value={sketch.notes ?? ""}
+          placeholder="Which part of the song is this for? What should it feel like?"
+          onChange={(e) => editSketch({ notes: e.target.value })}
+        />
+      </label>
+
       <div className="sketch-setup">
         <NumberField label="BPM" value={sketch.bpm} min={30} max={300} disabled={locked || recording} onCommit={(n) => editSketch({ bpm: n })} />
         <NumberField label="Bars" value={sketch.bars} min={1} max={16} disabled={locked || recording} onCommit={(n) => editSketch({ bars: n })} />
         <label className="sketch-click">
-          <input type="checkbox" checked={sketch.click} disabled={locked || recording} onChange={(e) => editSketch({ click: e.target.checked })} />
+          <input type="checkbox" checked={sketch.click} disabled={recording} onChange={(e) => editSketch({ click: e.target.checked })} />
           <span>Click</span>
         </label>
       </div>
-      {locked && <p className="field-hint muted">BPM, bars and click are fixed once there is a layer. Delete every layer to change them.</p>}
-      {!sketch.click && !locked && <p className="field-hint muted">With the click off, press Record, then Stop. How long you record sets the loop length.</p>}
+      <p className="field-hint muted" data-testid="sketch-length">
+        Loop: {sketch.bars} bar{sketch.bars === 1 ? "" : "s"} at {sketch.bpm} BPM, {loopSeconds(sketch).toFixed(1)} s.
+        {locked ? " Locked while there are layers. Delete them all to change it." : " It locks when you record the first layer."}
+      </p>
 
       <div className="sketch-controls">
         {recording ? (
@@ -357,11 +320,10 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
           {status}
         </span>
       </div>
-      <p className="field-hint muted">Use headphones.</p>
 
       {notice && (
         <div className="sketch-notice" role="group" aria-label="Before you record">
-          <p>Use headphones, or the earlier layers will bleed into the new one.</p>
+          <p>Use headphones, or the earlier layers will bleed into the new one. This shows once.</p>
           <button type="button" className="btn" onClick={dismissNotice}>OK</button>
         </div>
       )}
@@ -416,21 +378,6 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
                     >
                       S
                     </button>
-                    <label className="sketch-nudge">
-                      <span className="field-label">Nudge (ms)</span>
-                      <input
-                        type="number"
-                        step={5}
-                        min={-200}
-                        max={200}
-                        value={l.nudgeMs}
-                        aria-label={`Nudge for ${l.name || "layer"} in milliseconds`}
-                        onChange={(e) => {
-                          const n = Math.max(-200, Math.min(200, Math.round(Number(e.target.value) || 0)));
-                          editLayer(l.id, { nudgeMs: n });
-                        }}
-                      />
-                    </label>
                   </>
                 )}
                 <button type="button" className="link danger" aria-label={`Delete ${l.name || "layer"}`} disabled={recording} onClick={() => void removeLayer(l)}>
@@ -440,15 +387,6 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
             );
           })}
         </ul>
-      )}
-      {sketch.layers.length > 0 && (
-        <div className="sketch-draft">
-          <button type="button" className="btn" onClick={() => void useAsDraft()} disabled={recording || makingDraft || draftHint !== ""}>
-            {makingDraft ? "Making the draft…" : "Use as draft"}
-          </button>
-          <p className="field-hint muted">{draftHint || "Mixes the layers you can hear into one pass and puts it in step 3, Assemble draft."}</p>
-          {draftMessage && <p className="error" role="alert">{draftMessage}</p>}
-        </div>
       )}
     </div>
   );

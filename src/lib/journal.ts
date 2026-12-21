@@ -52,20 +52,20 @@ export type SketchLayer = {
   volumeDb: number;
   muted: boolean;
   soloed: boolean;
-  /** Applied at playback by rotating the samples, so the stored WAV never changes. */
-  nudgeMs: number;
   createdAt: number;
   /** Set when this came from another device's library and the audio didn't come with it. */
   fileElsewhere?: true;
 };
 
-/** A loop made of stacked voice layers. `loopSeconds` is only set (and only used) when `click` is off. */
+/** A loop made of stacked voice layers. Its length is bars x BPM; `click` only decides whether you hear the beat. `loopSeconds` is a legacy override. */
 export type Sketch = {
   id: string;
   name: string;
   bpm: number;
   bars: number;
   click: boolean;
+  /** Free text about the part: which section it is for, what it should feel like. */
+  notes?: string;
   loopSeconds?: number;
   layers: SketchLayer[];
   createdAt: number;
@@ -166,10 +166,11 @@ export const fileKey = (journalId: string, slot: string) => `${journalId}/${slot
 /** Where a layer's audio lives in the `files` store (used with `fileKey` / `putFile`). */
 export const sketchSlot = (sketchId: string, layerId: string) => `sketch/${sketchId}/${layerId}`;
 
-export function newSketch(name: string, now = Date.now()): Sketch {
-  return { id: crypto.randomUUID(), name, bpm: 90, bars: 4, click: true, layers: [], createdAt: now };
+/** `like` is the previous section: a song keeps one tempo, so a new card starts from the last card's BPM and click. */
+export function newSketch(name: string, now = Date.now(), like?: Pick<Sketch, "bpm" | "click">): Sketch {
+  return { id: crypto.randomUUID(), name, bpm: like?.bpm ?? 90, bars: 4, click: like?.click ?? true, layers: [], createdAt: now };
 }
 
 export function newLayer(name: string, now = Date.now()): SketchLayer {
-  return { id: crypto.randomUUID(), name, volumeDb: 0, muted: false, soloed: false, nudgeMs: 0, createdAt: now };
+  return { id: crypto.randomUUID(), name, volumeDb: 0, muted: false, soloed: false, createdAt: now };
 }

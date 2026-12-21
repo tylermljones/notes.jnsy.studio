@@ -369,7 +369,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .sketch-name { flex: 1; min-width: 0; }
 .sketch-setup { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .sketch-num { display: flex; flex-direction: column; gap: 4px; width: 84px; }
-.sketch-num input, .sketch-nudge input, .sketch-layer-name { box-sizing: border-box; min-height: 36px; width: 100%; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 2px; padding: 4px 8px; }
+.sketch-head .link { min-height: 36px; min-width: 40px; }
+.sketch-notes textarea { box-sizing: border-box; width: 100%; resize: vertical; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 2px; padding: 6px 8px; font: inherit; }
+.sketch-num input, .sketch-layer-name { box-sizing: border-box; min-height: 36px; width: 100%; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 2px; padding: 4px 8px; }
 .sketch-click { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .sketch-click input { width: 20px; height: 20px; }
 .sketch-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -386,7 +388,4 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .sketch-vol { flex: 1 1 120px; min-width: 0; min-height: 36px; }
 .sketch-ms { min-width: 36px; min-height: 36px; padding: 0 8px; }
 .sketch-ms[aria-pressed="true"] { border-color: var(--accent); background: var(--bg); font-weight: 700; }
-.sketch-nudge { display: flex; align-items: center; gap: 6px; width: 140px; }
-.sketch-nudge .field-label { white-space: nowrap; }
-.sketch-nudge input { width: 70px; }
 .sketch-elsewhere { flex: 1; }

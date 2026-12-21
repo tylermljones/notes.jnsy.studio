@@ -76,18 +76,57 @@ test("record a layer, then it is still there after a reload", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test("click off: Record then Stop sets the loop length", async ({ page }) => {
+test("the click can be turned off at any time, and the length stays the bar length", async ({ page }) => {
   await page.goto("/");
-  await newMusicJournal(page, "Free time");
+  await newMusicJournal(page, "Click toggle");
   await page.evaluate(() => localStorage.setItem("voiceSketchHeadphonesSeen", "1"));
-  await page.getByRole("button", { name: "Add voice sketch" }).click();
-  const card = page.getByTestId("voice-sketch");
-  await card.getByLabel("Click").uncheck();
+  const card = await addQuickSketch(page);
+  await expect(card.getByTestId("sketch-length")).toContainText("1 bar at 240 BPM, 1.0 s");
   await card.getByRole("button", { name: "Record layer" }).click();
-  await expect(card.getByRole("status")).toHaveText("Recording");
-  await page.waitForTimeout(1200);
-  await card.getByRole("button", { name: "Stop" }).click();
-  await expect(card.getByLabel("Layer name")).toHaveValue("Layer 1", { timeout: 10_000 });
+  await expect(card.getByLabel("Layer name")).toHaveValue("Layer 1", { timeout: 15_000 });
+
+  // With a layer, BPM and bars are locked but the click is not.
+  await expect(card.getByLabel("BPM")).toBeDisabled();
+  await expect(card.getByLabel("Bars")).toBeDisabled();
+  await expect(card.getByLabel("Click")).toBeEnabled();
+  await card.getByLabel("Click").uncheck();
+  await expect(card.getByTestId("sketch-length")).toContainText("1 bar at 240 BPM, 1.0 s");
+
+  // A click-off take is still exactly one bar long.
+  await card.getByRole("button", { name: "Record layer" }).click();
+  await expect(card.getByLabel("Layer name")).toHaveCount(2, { timeout: 15_000 });
+  const layers = await storedLayers(page);
+  expect(layers).toHaveLength(2);
+  for (const l of layers) expect(l.frames).toBe(l.sampleRate);
+});
+
+test("notes are kept, and a new card copies the last card's tempo and can be moved", async ({ page }) => {
+  await page.goto("/");
+  await newMusicJournal(page, "Sections");
+  await page.getByRole("button", { name: "Add voice sketch" }).click();
+  const first = page.getByTestId("voice-sketch").first();
+  await first.getByLabel("Sketch name").fill("Verse");
+  await first.getByLabel("Notes").fill("Low and breathy");
+  await first.getByLabel("BPM").fill("100");
+  await first.getByLabel("Click").uncheck();
+  await expect(first.getByLabel("BPM")).toHaveValue("100");
+
+  await page.getByRole("button", { name: "Add voice sketch" }).click();
+  const second = page.getByTestId("voice-sketch").nth(1);
+  await expect(second.getByLabel("BPM")).toHaveValue("100");
+  await expect(second.getByLabel("Click")).not.toBeChecked();
+  await second.getByLabel("Sketch name").fill("Chorus");
+
+  await expect(first.getByRole("button", { name: "Move Verse up" })).toBeDisabled();
+  await second.getByRole("button", { name: "Move Chorus up" }).click();
+  await expect(page.getByTestId("voice-sketch").first().getByLabel("Sketch name")).toHaveValue("Chorus");
+
+  await page.waitForTimeout(700); // the journal saves 400 ms after a change
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  const cards = page.getByTestId("voice-sketch");
+  await expect(cards.first().getByLabel("Sketch name")).toHaveValue("Chorus");
+  await expect(cards.nth(1).getByLabel("Notes")).toHaveValue("Low and breathy");
 });
 
 /** Start a recording on a fresh quick sketch and wait until the mic is open and recording. */
@@ -323,19 +362,15 @@ test("a number counts down during the count-in, with the click on or off", async
   await expect(status).toHaveText("Recording", { timeout: 10_000 });
   await expect(card.getByLabel("Layer name")).toHaveCount(1, { timeout: 15_000 });
 
-  // Click off, on a sketch with a loop already set: the wait is silent but still counted (in seconds).
+  // Click off: the wait is silent but still counted (in seconds). Use a slow, long bar so a whole second is left to see.
   await page.getByRole("button", { name: "Add voice sketch" }).click();
   const second = page.getByTestId("voice-sketch").nth(1);
+  await second.getByLabel("BPM").fill("60");
   await second.getByLabel("Click").uncheck();
-  await second.getByRole("button", { name: "Record layer" }).click();
-  await expect(second.getByRole("status")).toHaveText("Recording");
-  await page.waitForTimeout(1000);
-  await second.getByRole("button", { name: "Stop" }).click();
-  await expect(second.getByLabel("Layer name")).toHaveCount(1, { timeout: 10_000 });
   await second.getByRole("button", { name: "Record layer" }).click();
   await expect(second.getByRole("status")).toHaveText(/^Count-in [1-9]$/, { timeout: 10_000 });
   await second.getByRole("button", { name: "Stop" }).click();
-  await expect(second.getByLabel("Layer name")).toHaveCount(1);
+  await expect(second.getByLabel("Layer name")).toHaveCount(0);
 });
 
 test("deleting a layer removes its audio and leaves the other one", async ({ page }) => {
@@ -362,45 +397,14 @@ test("deleting a layer removes its audio and leaves the other one", async ({ pag
   await expect(card.getByLabel("BPM")).toBeDisabled();
 });
 
-test("Use as draft fills the draft slot, and replacing asks first", async ({ page }) => {
-  const errors = watchErrors(page);
-  const card = await freshQuickSketch(page, "Draft from sketch");
-  await expect(card.getByRole("button", { name: "Use as draft" })).toHaveCount(0); // nothing to mix yet
+test("the card has no nudge box and no 'Use as draft' button", async ({ page }) => {
+  const card = await freshQuickSketch(page, "Plain card");
   await recordUntil(card, 1);
-  await recordUntil(card, 2);
-
-  // Nothing audible: disabled, with a reason.
+  await expect(card.getByLabel(/Nudge/)).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Use as draft" })).toHaveCount(0);
+  // Mute and solo are still plain toggles.
   await card.getByRole("button", { name: "Mute Layer 1" }).click();
-  await card.getByRole("button", { name: "Mute Layer 2" }).click();
-  await expect(card.getByRole("button", { name: "Use as draft" })).toBeDisabled();
-  await expect(card.getByText("No layer is audible")).toBeVisible();
-  await card.getByRole("button", { name: "Mute Layer 1" }).click();
-  await card.getByRole("button", { name: "Mute Layer 2" }).click();
-
-  await card.getByRole("button", { name: "Use as draft" }).click(); // no draft yet, so no question
-  const draft = page.locator("#stage-draft");
-  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible({ timeout: 30_000 });
-  // The audit opens a waveform session for it.
-  const lane = page.locator('#stage-audit .wave-area[data-lane="mix"]');
-  await expect(lane).toBeVisible({ timeout: 30_000 });
-
-  // With a draft in place the button asks first; saying no keeps everything.
-  let asked = "";
-  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
-  await card.getByRole("button", { name: "Use as draft" }).click();
-  await expect.poll(() => asked).toContain("audit notes");
-  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible();
-  await page.waitForTimeout(500);
-  await expect(draft.getByText("Voice sketch 1.wav")).toBeVisible();
-
-  // Saying yes replaces it with the new name.
-  await card.getByLabel("Sketch name").fill("Second idea");
-  page.once("dialog", (d) => void d.accept());
-  await card.getByRole("button", { name: "Use as draft" }).click();
-  await expect(draft.getByText("Second idea.wav")).toBeVisible({ timeout: 30_000 });
-  await expect(draft.getByText("Voice sketch 1.wav")).toHaveCount(0);
-  await expect(lane).toBeVisible({ timeout: 30_000 });
-  expect(errors).toEqual([]);
+  await expect(card.getByRole("button", { name: "Mute Layer 1" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("offline: a layer can still be recorded once the app is cached", async ({ page, context }) => {

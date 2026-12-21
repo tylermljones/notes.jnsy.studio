@@ -114,7 +114,10 @@ test("sketch helpers: defaults and slot name", () => {
   const k = newSketch("x", 7);
   assert.deepEqual({ bpm: k.bpm, bars: k.bars, click: k.click, layers: k.layers, createdAt: k.createdAt }, { bpm: 90, bars: 4, click: true, layers: [], createdAt: 7 });
   const l = newLayer("y", 8);
-  assert.deepEqual({ volumeDb: l.volumeDb, muted: l.muted, soloed: l.soloed, nudgeMs: l.nudgeMs, createdAt: l.createdAt }, { volumeDb: 0, muted: false, soloed: false, nudgeMs: 0, createdAt: 8 });
+  assert.deepEqual({ volumeDb: l.volumeDb, muted: l.muted, soloed: l.soloed, createdAt: l.createdAt }, { volumeDb: 0, muted: false, soloed: false, createdAt: 8 });
+  // A new section starts from the previous card's tempo and click.
+  const next = newSketch("y", 9, { bpm: 120, click: false });
+  assert.deepEqual({ bpm: next.bpm, bars: next.bars, click: next.click }, { bpm: 120, bars: 4, click: false });
   assert.equal(sketchSlot("a", "b"), "sketch/a/b");
 });
 

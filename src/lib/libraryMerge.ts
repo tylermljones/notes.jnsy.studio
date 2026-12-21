@@ -89,9 +89,9 @@ function mergeSketches(base: Sketch[], local: Sketch[], remote: Sketch[], localU
       pickValue(b?.[k], hasBase, { value: l[k], updatedAt: localUpdated }, { value: r[k], updatedAt: remoteUpdated });
     const laterIsLocal = localUpdated > remoteUpdated;
     const layers = mergeKeyed(b?.layers ?? [], l.layers, r.layers, (ll, rl) => [laterIsLocal ? ll : rl]);
-    // The setup (BPM, bars, click, loop length) is locked while there are layers, because their audio only
-    // fits the setup it was recorded with. So a side that has layers keeps its setup whatever the other
-    // side did. If both have layers, the older first layer wins (the later journal on a tie).
+    // The timing (BPM, bars, loop length) is locked while there are layers, because their audio only
+    // fits the timing it was recorded with. So a side that has layers keeps its timing whatever the other
+    // side did. The click is only a sound, so it merges like any setting. If both have layers, the older first layer wins (the later journal on a tie).
     // With no layers left after the merge the setup is unlocked, so it merges like any setting.
     const first = (s: Sketch) => Math.min(...s.layers.map((x) => x.createdAt));
     const setupSide: Sketch | null =
@@ -100,15 +100,19 @@ function mergeSketches(base: Sketch[], local: Sketch[], remote: Sketch[], localU
       : r.layers.length === 0 ? l
       : first(l) !== first(r) ? (first(l) < first(r) ? l : r)
       : laterIsLocal ? l : r;
-    const setup = <K extends "bpm" | "bars" | "click" | "loopSeconds">(k: K) => (setupSide ? setupSide[k] : value(k));
+    const setup = <K extends "bpm" | "bars" | "loopSeconds">(k: K) => (setupSide ? setupSide[k] : value(k));
     const out: Sketch = {
       ...(laterIsLocal ? l : r),
       name: value("name"),
       bpm: setup("bpm"),
       bars: setup("bars"),
-      click: setup("click"),
+      click: value("click"),
       layers,
     };
+    // Free text, so a double edit keeps both versions like the journal's other notes. Absent when empty.
+    const notes = pickText(b?.notes, hasBase, { value: l.notes ?? "", updatedAt: localUpdated }, { value: r.notes ?? "", updatedAt: remoteUpdated });
+    if (notes) out.notes = notes;
+    else delete out.notes;
     const loop = setup("loopSeconds");
     if (loop === undefined) delete out.loopSeconds;
     else out.loopSeconds = loop;
