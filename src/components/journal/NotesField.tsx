@@ -9,7 +9,9 @@ export function NotesField({
   value,
   onChange,
   rows = 3,
+  placeholder,
 }: {
+  placeholder?: string;
   label: string;
   hint?: string;
   value: string;
@@ -27,7 +29,7 @@ export function NotesField({
     <label className="field">
       <span className="field-label">{label}</span>
       {hint && <span className="field-hint muted">{hint}</span>}
-      <textarea ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value)} />
+      <textarea ref={ref} rows={rows} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }

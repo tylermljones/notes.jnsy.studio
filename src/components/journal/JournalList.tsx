@@ -27,6 +27,7 @@ import {
   type DragStartEvent,
   type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
+import { NotesField } from "./NotesField";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
@@ -314,10 +315,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
             <span className="field-label">Group name</span>
             <input autoFocus value={groupName} placeholder="What is it called?" onChange={(e) => setGroupName(e.target.value)} />
           </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <textarea rows={2} value={groupNote} placeholder="What is this project about?" onChange={(e) => setGroupNote(e.target.value)} />
-          </label>
+          <NotesField label="Description" rows={2} value={groupNote} placeholder="What is this project about?" onChange={setGroupNote} />
           <div className="row">
             <button type="submit" className="btn primary">Create group</button>
             <button type="button" className="link" onClick={() => setCreatingGroup(false)}>Cancel</button>
@@ -493,10 +491,7 @@ function GroupSection({
             <span className="field-label">Group name</span>
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </label>
+          <NotesField label="Description" rows={2} value={description} onChange={setDescription} />
           <div className="row">
             <button type="submit" className="btn primary">Save</button>
             <button type="button" className="link" onClick={onCancel}>Cancel</button>
