@@ -1,5 +1,6 @@
 import { getDb } from "./db.ts";
 import { UNGROUPED, type Layout } from "./journalBoard.ts";
+import { localChanged } from "./libraryEvents.ts";
 import { listJournals, type JournalSummary } from "./journalDb.ts";
 
 export type Group = {
@@ -31,6 +32,7 @@ export async function createGroup(name: string, description: string, now = Date.
     updatedAt: now,
   };
   await Promise.all([tx.store.put(group), tx.done]);
+  localChanged();
   return group;
 }
 
@@ -40,6 +42,7 @@ export async function updateGroup(id: string, changes: { name: string; descripti
   const g = await tx.store.get(id);
   if (g) await tx.store.put({ ...g, name: changes.name.trim() || g.name, description: changes.description.trim(), updatedAt: now });
   await tx.done;
+  localChanged();
 }
 
 /** Delete a group. Its journals are kept: they move to the top of Ungrouped, in the order they had. */
@@ -55,6 +58,7 @@ export async function deleteGroup(id: string): Promise<void> {
     ...members.map((j, i) => tx.objectStore("journals").put({ ...j, groupId: null, order: first + i })),
     tx.done,
   ]);
+  localChanged();
 }
 
 /** Put one journal at the top of a group, or of Ungrouped when `groupId` is null. Does not count as working on it. */
@@ -66,6 +70,7 @@ export async function moveJournalToGroup(journalId: string, groupId: string | nu
   if (!j) return void (await tx.done);
   const there = all.filter((x) => x.id !== journalId && (x.groupId ?? null) === groupId && typeof x.order === "number").map((x) => x.order as number);
   await Promise.all([tx.store.put({ ...j, groupId, order: there.length ? Math.min(...there) - 1 : 0 }), tx.done]);
+  localChanged();
 }
 
 /**
@@ -90,6 +95,7 @@ export async function saveLayout(layout: Layout): Promise<void> {
     }
   }
   await Promise.all(work);
+  localChanged();
 }
 
 /**

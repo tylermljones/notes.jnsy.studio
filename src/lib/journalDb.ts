@@ -1,4 +1,5 @@
 import { deleteProject, getDb } from "./db.ts";
+import { localChanged } from "./libraryEvents.ts";
 import { fileKey, type Journal, type JournalType, type StageId } from "./journal.ts";
 
 export type JournalSummary = {
@@ -31,7 +32,11 @@ async function guard<T>(work: () => Promise<T>): Promise<T> {
 // Every key that starts with `${journalId}/`. ￿ sorts after any character a UUID can contain.
 const journalFileRange = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/￿`);
 
-export const saveJournal = (j: Journal) => guard(async () => void (await (await getDb()).put("journals", j)));
+export const saveJournal = (j: Journal) =>
+  guard(async () => {
+    await (await getDb()).put("journals", j);
+    localChanged();
+  });
 
 /**
  * Save a journal that is new to this browser (just made or imported) at the top of a group, or of Ungrouped.
@@ -45,6 +50,7 @@ export const saveNewJournal = (j: Journal, groupId: string | null = null) =>
     for (const o of await tx.store.getAll()) if ((o.groupId ?? null) === groupId && typeof o.order === "number" && (lowest === null || o.order < lowest)) lowest = o.order;
     const saved: Journal = { ...j, groupId, order: lowest === null ? 0 : lowest - 1 };
     await Promise.all([tx.store.put(saved), tx.done]);
+    localChanged();
     return saved;
   });
 
@@ -91,6 +97,7 @@ export async function deleteJournal(id: string): Promise<void> {
   const tx = d.transaction(["journals", "files"], "readwrite");
   await Promise.all([tx.objectStore("journals").delete(id), tx.objectStore("files").delete(journalFileRange(id)), tx.done]);
   if (j?.draft?.sessionId) await deleteProject(j.draft.sessionId);
+  localChanged();
 }
 
 export const putFile = (journalId: string, slot: string, blob: Blob) =>

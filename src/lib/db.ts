@@ -3,6 +3,7 @@ import type { Analysis } from "./dsp";
 import type { LiveState } from "./live";
 import type { Journal } from "./journal";
 import type { Group } from "./journalGroups";
+import type { SyncState } from "./syncState";
 import type { StemKind } from "./stems";
 
 export type { StemKind };
@@ -94,10 +95,12 @@ interface StemNotesDB extends DBSchema {
   files: { key: string; value: Blob };
   /** Project groups on the journal start screen. */
   groups: { key: string; value: Group };
+  /** Journal sync: one record, key `library`. */
+  syncState: { key: string; value: SyncState };
 }
 
 export const DB_NAME = "stem-notes";
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export const audioKey = (projectId: string, stemId: string) => `${projectId}/${stemId}`;
 // Every key that starts with `${projectId}/`. ￿ sorts after any character a UUID can contain.
@@ -159,6 +162,7 @@ export function openStemNotesDB() {
         d.createObjectStore("files");
       }
       if (oldVersion < 4) d.createObjectStore("groups", { keyPath: "id" });
+      if (oldVersion < 5) d.createObjectStore("syncState");
     },
     // Another tab wants a newer version: let it go rather than block its upgrade.
     blocking() {
