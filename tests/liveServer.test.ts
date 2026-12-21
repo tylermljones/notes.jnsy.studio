@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleLive, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, type LiveRequest } from "../src/lib/liveServer.ts";
+import { handleLive, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveRequest } from "../src/lib/liveServer.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
 const keys = liveKeys(newLiveKey());
@@ -64,6 +64,32 @@ test("live server: rate limit per address, rooms expire", async () => {
   assert.deepEqual((await handleLive(store, req("GET"))).json, { version: 0 });
 });
 
+test("sync server: bigger cap, clear refusal, never expires, wrong token refused", async () => {
+  let now = 0;
+  const store = memoryStore(() => now);
+  const sync = (method: string, extra: Partial<LiveRequest> & { json?: unknown } = {}) => handleLive(store, req(method, extra), SYNC_LIMITS);
+
+  // A blob the audio route refuses is fine here; one past the sync cap is refused with a plain message.
+  const big = "a".repeat(MAX_BLOB_CHARS + 1);
+  assert.equal((await handleLive(store, req("PUT", { json: { blob: big, baseVersion: 0 } }))).status, 413);
+  assert.deepEqual(await sync("PUT", { json: { blob: big, baseVersion: 0 } }), { status: 200, json: { version: 1 } });
+  const tooBig = await sync("PUT", { json: { blob: "a".repeat(SYNC_MAX_BLOB_CHARS + 1), baseVersion: 1 } });
+  assert.equal(tooBig.status, 413);
+  assert.match((tooBig.json as { error: string }).error, /too big to sync.*2 MB.*safe on this device/);
+  // The refused write changed nothing.
+  assert.equal(((await sync("GET")).json as { version: number }).version, 1);
+
+  // No expiry: still there long after the audio-room limit.
+  now += ROOM_TTL_SECONDS * 2 * 1000;
+  assert.equal(((await sync("GET")).json as { version: number }).version, 1);
+
+  // Wrong token can't write or stop it.
+  assert.equal((await sync("PUT", { authorization: `Bearer ${other.writeToken}`, json: { blob: "x", baseVersion: 1 } })).status, 403);
+  assert.equal((await sync("DELETE", { authorization: `Bearer ${other.writeToken}` })).status, 404);
+  assert.equal((await sync("DELETE")).status, 204);
+  assert.equal((await sync("PUT", { json: { blob: "x", baseVersion: 1 } })).status, 410);
+});
+
 // Runs the same checks against a real Redis when REDIS_TEST_URL is set (the memory store stands in otherwise).
 test("live server: real Redis store", { skip: !process.env.REDIS_TEST_URL }, async () => {
   const { redisUrlStore } = await import("../src/lib/liveServer.ts");
@@ -83,6 +109,12 @@ test("live server: real Redis store", { skip: !process.env.REDIS_TEST_URL }, asy
   await c.connect();
   const ttl = await c.ttl(`live:${k.room}`);
   assert.ok(ttl > ROOM_TTL_SECONDS - 10 && ttl <= ROOM_TTL_SECONDS, `ttl ${ttl}`);
+  // Journal sync rooms have no expiry at all.
+  const sk = liveKeys(newLiveKey());
+  const sr = (method: string, extra: Partial<LiveRequest> & { json?: unknown } = {}) => req(method, { room: sk.room, authorization: `Bearer ${sk.writeToken}`, ...extra });
+  assert.equal((await handleLive(store, sr("PUT", { json: { blob: "abc", baseVersion: 0 } }), SYNC_LIMITS)).status, 200);
+  assert.equal(await c.ttl(`live:${sk.room}`), -1);
+  assert.equal((await handleLive(store, sr("DELETE"), SYNC_LIMITS)).status, 204);
   await c.quit();
   assert.equal((await handleLive(store, r("PUT", { authorization: `Bearer ${other.writeToken}`, json: { blob: "x", baseVersion: 2 } }))).status, 403);
   assert.equal((await handleLive(store, r("DELETE", { authorization: `Bearer ${other.writeToken}` }))).status, 404);

@@ -7,6 +7,42 @@ import { sha256 } from "@noble/hashes/sha2.js";
 export const MAX_BLOB_CHARS = 256 * 1024;
 /** Rooms nobody has written to for this long are dropped. */
 export const ROOM_TTL_SECONDS = 90 * 24 * 60 * 60;
+/** A journal library is text only, so it gets more room than an audio session. */
+export const SYNC_MAX_BLOB_CHARS = 2 * 1024 * 1024;
+
+/** What differs between kinds of room: how big a blob may be, how long it lives, and what we say when it's refused. */
+export type RoomLimits = {
+  maxBlobChars: number;
+  /** null = never expires (journal sync lasts until the user stops it). */
+  ttlSeconds: number | null;
+  messages: { notSetUp: string; tooBig: string; forbidden: string; ended: string; changed: string; nothingToStop: string };
+};
+
+export const LIVE_LIMITS: RoomLimits = {
+  maxBlobChars: MAX_BLOB_CHARS,
+  ttlSeconds: ROOM_TTL_SECONDS,
+  messages: {
+    notSetUp: "Live links aren't set up on this server yet.",
+    tooBig: "Too many notes for one live link.",
+    forbidden: "That link can't change these notes.",
+    ended: "This live link has ended.",
+    changed: "Notes changed elsewhere.",
+    nothingToStop: "Nothing to stop.",
+  },
+};
+
+export const SYNC_LIMITS: RoomLimits = {
+  maxBlobChars: SYNC_MAX_BLOB_CHARS,
+  ttlSeconds: null,
+  messages: {
+    notSetUp: "Journal sync isn't set up on this server yet.",
+    tooBig: "Your journals are too big to sync (the limit is about 2 MB of text). Nothing was lost; your journals are still safe on this device.",
+    forbidden: "That link can't change these journals.",
+    ended: "Sync for these journals has been stopped.",
+    changed: "Journals changed elsewhere.",
+    nothingToStop: "Nothing to stop.",
+  },
+};
 /** Requests per minute per address. Polling every 5 s uses 12. */
 export const RATE_LIMIT_PER_MINUTE = 120;
 
@@ -17,7 +53,7 @@ export type PutResult = { ok: true; version: number } | { ok: false; reason: "st
 export interface LiveStore {
   get(room: string): Promise<Room | null>;
   /** Write if the room is at `baseVersion` (0 = doesn't exist yet) and the token hash matches. */
-  put(room: string, tokenHash: string, baseVersion: number, blob: string, ttlSeconds: number): Promise<PutResult>;
+  put(room: string, tokenHash: string, baseVersion: number, blob: string, ttlSeconds: number | null): Promise<PutResult>;
   delete(room: string, tokenHash: string): Promise<boolean>;
   /** Count a request from this address; returns the count in the current minute. */
   hit(address: string): Promise<number>;
@@ -48,7 +84,7 @@ export function memoryStore(now = () => Date.now()): LiveStore {
       if (r && r.tokenHash !== tokenHash) return { ok: false, reason: "forbidden" };
       const version = r?.version ?? 0;
       if (version !== baseVersion) return { ok: false, reason: "stale", version };
-      rooms.set(room, { version: version + 1, blob, tokenHash, expires: now() + ttl * 1000 });
+      rooms.set(room, { version: version + 1, blob, tokenHash, expires: ttl === null ? Infinity : now() + ttl * 1000 });
       return { ok: true, version: version + 1 };
     },
     async delete(room, tokenHash) {
@@ -76,7 +112,7 @@ if w and w ~= ARGV[1] then return {-1, 0} end
 local v = tonumber(redis.call('HGET', KEYS[1], 'v') or '0')
 if v ~= tonumber(ARGV[2]) then return {0, v} end
 redis.call('HSET', KEYS[1], 'v', v + 1, 'w', ARGV[1], 'b', ARGV[3])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+if tonumber(ARGV[4]) > 0 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4])) else redis.call('PERSIST', KEYS[1]) end
 return {1, v + 1}`;
 
 const DELETE_SCRIPT = `
@@ -95,7 +131,7 @@ function redisStore(call: Call): LiveStore {
       return { version: Number(r[0]), blob: r[1] ?? "", tokenHash: r[2] ?? "" };
     },
     async put(room, tokenHash, baseVersion, blob, ttl) {
-      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "1", key(room), tokenHash, String(baseVersion), blob, String(ttl)])) as unknown[]).map(Number);
+      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "1", key(room), tokenHash, String(baseVersion), blob, String(ttl ?? 0)])) as unknown[]).map(Number);
       if (status === 1) return { ok: true, version };
       return status === -1 ? { ok: false, reason: "forbidden" } : { ok: false, reason: "stale", version };
     },
@@ -175,8 +211,8 @@ export type LiveResponse = { status: number; json?: unknown };
 
 const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
 
-export async function handleLive(store: LiveStore | null, req: LiveRequest): Promise<LiveResponse> {
-  if (!store) return { status: 503, json: { error: "Live links aren't set up on this server yet." } };
+export async function handleLive(store: LiveStore | null, req: LiveRequest, limits: RoomLimits = LIVE_LIMITS): Promise<LiveResponse> {
+  if (!store) return { status: 503, json: { error: limits.messages.notSetUp } };
   if (!ROOM_RE.test(req.room)) return { status: 404, json: { error: "No such room." } };
   if ((await store.hit(req.address)) > RATE_LIMIT_PER_MINUTE) return { status: 429, json: { error: "Too many requests. Wait a minute." } };
 
@@ -202,17 +238,17 @@ export async function handleLive(store: LiveStore | null, req: LiveRequest): Pro
     const { blob, baseVersion } = (body ?? {}) as { blob?: unknown; baseVersion?: unknown };
     if (typeof blob !== "string" || !/^[A-Za-z0-9_-]+$/.test(blob) || typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0)
       return { status: 400, json: { error: "Bad request." } };
-    if (blob.length > MAX_BLOB_CHARS) return { status: 413, json: { error: "Too many notes for one live link." } };
-    const r = await store.put(req.room, tokenHash, baseVersion, blob, ROOM_TTL_SECONDS);
+    if (blob.length > limits.maxBlobChars) return { status: 413, json: { error: limits.messages.tooBig } };
+    const r = await store.put(req.room, tokenHash, baseVersion, blob, limits.ttlSeconds);
     if (r.ok) return { status: 200, json: { version: r.version } };
-    if (r.reason === "forbidden") return { status: 403, json: { error: "That link can't change these notes." } };
+    if (r.reason === "forbidden") return { status: 403, json: { error: limits.messages.forbidden } };
     // Someone else wrote first, or the room ended (version 0) while this client was away.
-    if (r.version === 0 && baseVersion > 0) return { status: 410, json: { error: "This live link has ended." } };
-    return { status: 409, json: { error: "Notes changed elsewhere.", version: r.version } };
+    if (r.version === 0 && baseVersion > 0) return { status: 410, json: { error: limits.messages.ended } };
+    return { status: 409, json: { error: limits.messages.changed, version: r.version } };
   }
 
   if (req.method === "DELETE") {
-    return (await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: "Nothing to stop." } };
+    return (await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: limits.messages.nothingToStop } };
   }
 
   return { status: 405, json: { error: "Method not allowed." } };

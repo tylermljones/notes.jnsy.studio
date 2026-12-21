@@ -16,9 +16,9 @@ Tick a task only once it's verified, and write how.
 
 ## Milestone 2: server
 
-- [ ] Server size cap and expiry become settings; audio rooms unchanged (existing server tests still pass)
-- [ ] `/api/sync/[room]` route with journal settings and no expiry
-- [ ] Server tests: oversize is refused with a clear message, no expiry, wrong token refused
+- [x] Server size cap and expiry become settings; audio rooms unchanged (original 3 live server tests and all 135 others pass, plus the real-Redis test against Redis 7 in Docker, 2026-12-21)
+- [x] `/api/sync/[room]` route with journal settings and no expiry (`src/app/api/sync/[room]/route.ts`; `tsc --noEmit` clean; Redis TTL is -1 for sync rooms, 2026-12-21)
+- [x] Server tests: oversize is refused with a clear message, no expiry, wrong token refused (`sync server:` test in `tests/liveServer.test.ts`, memory and real Redis, 2026-12-21)
 
 ## Milestone 3: syncing in the browser
 
