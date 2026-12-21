@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { watchErrors } from "./helpers";
+import { openSectionsByDefault, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 test("microphone is allowed on this site only", async ({ request }) => {
   const res = await request.get("/");

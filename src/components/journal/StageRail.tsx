@@ -17,7 +17,7 @@ export function hasContent(j: Journal, id: StageId): boolean {
 }
 
 /** A sticky list of jump links to the sections of the one page. The section in view is marked. */
-export function StageRail({ journal }: { journal: Journal }) {
+export function StageRail({ journal, onJump }: { journal: Journal; onJump: (id: StageId) => void }) {
   const [current, setCurrent] = useState<StageId>("brief");
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function StageRail({ journal }: { journal: Journal }) {
   return (
     <nav className="stage-rail" aria-label="Stages">
       {STAGES.map((s) => (
-        <a key={s.id} href={`#stage-${s.id}`} className={current === s.id ? "current" : undefined} aria-current={current === s.id ? "true" : undefined}>
+        <a key={s.id} href={`#stage-${s.id}`} onClick={() => onJump(s.id)} className={current === s.id ? "current" : undefined} aria-current={current === s.id ? "true" : undefined}>
           <span className={`dot${hasContent(journal, s.id) ? " on" : ""}`} aria-hidden />
           {s.step > 0 ? `${s.step} ` : ""}
           {s.label}

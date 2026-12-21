@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { dropFiles, sin, SONG, watchErrors, wav } from "./helpers";
+import { dropFiles, openSectionsByDefault, sin, SONG, watchErrors, wav } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("stemNotesDebug", "1"));

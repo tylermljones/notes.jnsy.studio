@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
+import { openSectionsByDefault } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 test("manifest and icons are served", async ({ request }) => {
   const res = await request.get("/manifest.webmanifest");

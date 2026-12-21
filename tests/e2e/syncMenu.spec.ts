@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { watchErrors } from "./helpers";
+import { openSectionsByDefault, watchErrors } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
@@ -11,6 +13,8 @@ async function prep(page: Page) {
 test("turn sync on in the menu, join from the link on a second device, then stop", async ({ browser }) => {
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
+  await openSectionsByDefault(ctxA);
+  await openSectionsByDefault(ctxB);
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   const errors = [a, b].map(watchErrors);
