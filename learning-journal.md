@@ -191,3 +191,20 @@ Tried by hand as well: two stems loaded, a note added, a share link made (when t
 - *Round trip:* exporting something and importing it back gives you the same thing. A test checks that here.
 
 **Your step.** Import a sample file and take a screenshot (Win + Shift + S) of the journal list, showing the new journal and the list of lines that couldn't be placed.
+
+## 2026-12-21 · Project groups on the start screen
+
+**What we built.** Journals can now sit in named groups (like a "Stillness" group). You can drag journals into groups, drag groups into your own order, or use a Group dropdown on each row. Deleting a group keeps its journals.
+
+**Why.** One flat list gets long, and the journals behind one project should read as a set.
+
+**What went wrong.** Dragging with the keyboard did nothing at first. The library picks its next stop by itself, and with big group boxes around the small journal rows it picked wrong ones. We wrote our own up and down stepping that only visits things the dragged item can drop on.
+
+**Decisions.** Order is one number per item in its list, rewritten in a single save on each drop, so a refresh never shows a half-finished move. Moving a journal does not change its "last worked on" date. Imported files lose any group they came with.
+
+**New concepts.**
+
+- *Transaction:* a set of database changes that all happen or none do.
+- *Drag handle:* a small grip you drag by, so the rest of the row still scrolls and clicks normally on a phone.
+
+**Your step.** Make a group, drag a journal into it and take a screenshot (Win + Shift + S) of the start screen showing the group and Ungrouped.

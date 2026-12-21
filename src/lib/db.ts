@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type St
 import type { Analysis } from "./dsp";
 import type { LiveState } from "./live";
 import type { Journal } from "./journal";
+import type { Group } from "./journalGroups";
 import type { StemKind } from "./stems";
 
 export type { StemKind };
@@ -91,10 +92,12 @@ interface StemNotesDB extends DBSchema {
   journals: { key: string; value: Journal; indexes: { updatedAt: number } };
   /** Journal files (draft, final, mood board images, asset files), keyed `${journalId}/${slot}`. */
   files: { key: string; value: Blob };
+  /** Project groups on the journal start screen. */
+  groups: { key: string; value: Group };
 }
 
 export const DB_NAME = "stem-notes";
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 export const audioKey = (projectId: string, stemId: string) => `${projectId}/${stemId}`;
 // Every key that starts with `${projectId}/`. ￿ sorts after any character a UUID can contain.
@@ -155,6 +158,7 @@ export function openStemNotesDB() {
         d.createObjectStore("journals", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
         d.createObjectStore("files");
       }
+      if (oldVersion < 4) d.createObjectStore("groups", { keyPath: "id" });
     },
     // Another tab wants a newer version: let it go rather than block its upgrade.
     blocking() {

@@ -2,7 +2,7 @@ import { deleteProject, loadProject, saveProject, type Note } from "./db";
 import { importSession } from "./draft";
 import type { Engine } from "./engine";
 import { newJournal, type FileRef, type Journal } from "./journal";
-import { deleteJournal, listFiles, loadJournal, putFile, saveJournal } from "./journalDb";
+import { deleteJournal, listFiles, loadJournal, putFile, saveNewJournal } from "./journalDb";
 import { JournalFileError, packJournal, readJournalFile } from "./journalFile";
 import { journalToMarkdown, MARKDOWN_MAX_BYTES, parseJournalMarkdown, type MarkdownProblem } from "./journalMarkdown";
 
@@ -10,8 +10,12 @@ const SESSION_AUDIO = "session/audio";
 
 /** Everything in a journal as one downloadable file. */
 export async function exportJournal(id: string): Promise<{ blob: Blob; fileName: string }> {
-  const journal = await loadJournal(id);
-  if (!journal) throw new Error("That journal couldn't be found.");
+  const found = await loadJournal(id);
+  if (!found) throw new Error("That journal couldn't be found.");
+  // Where it sits on this start screen is local; it doesn't travel with the file.
+  const { groupId: _g, order: _o, ...journal } = found;
+  void _g;
+  void _o;
   const files = await listFiles(id);
   let session: { notes: Note[] } | null = null;
   const sessionId = journal.draft?.sessionId;
@@ -42,6 +46,7 @@ export async function importJournal(file: File, engine: Engine, onProgress: (fra
     draft: original.draft ? stripSession(original.draft) : null,
   };
   let projectId: string | null = null;
+  let saved: Journal;
   try {
     for (const [slot, blob] of entries) if (slot !== SESSION_AUDIO) await putFile(journal.id, slot, blob);
     const audio = entries.get(SESSION_AUDIO);
@@ -58,13 +63,13 @@ export async function importJournal(file: File, engine: Engine, onProgress: (fra
       await saveProject({ ...project, notes: (sessionNotes ?? []).map((n) => ({ ...n, stemId: null })) });
       journal.draft = { ...original.draft, sessionId: project.id };
     }
-    await saveJournal(journal);
+    saved = await saveNewJournal(journal);
   } catch (e) {
     await deleteJournal(journal.id).catch(() => {});
     if (projectId) await deleteProject(projectId).catch(() => {});
     throw e;
   }
-  return journal;
+  return saved;
 }
 
 const stripSession = (d: FileRef): FileRef => {
@@ -86,6 +91,6 @@ export async function exportJournalMarkdown(id: string): Promise<{ blob: Blob; f
 export async function importJournalMarkdown(file: File): Promise<{ journal: Journal; problems: MarkdownProblem[] }> {
   if (file.size > MARKDOWN_MAX_BYTES) throw new JournalFileError("That Markdown file is over 1 MB, which is far more than a journal needs.");
   const { journal, problems } = parseJournalMarkdown(await file.text());
-  await saveJournal(journal);
-  return { journal, problems };
+  const saved = await saveNewJournal(journal);
+  return { journal: saved, problems };
 }

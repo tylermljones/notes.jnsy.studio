@@ -35,8 +35,8 @@ test.beforeEach(async ({ page }) => {
 test("a Markdown file becomes a new journal, and what couldn't be placed is listed", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Import Markdown" })).toBeVisible();
-  await page.getByTestId("markdown-import-input").setInputFiles({ name: "x.md", mimeType: "text/markdown", buffer: Buffer.from(MD) });
+  await expect(page.getByRole("button", { name: "Import" })).toBeVisible();
+  await page.getByTestId("journal-import-input").setInputFiles({ name: "x.md", mimeType: "text/markdown", buffer: Buffer.from(MD) });
   await expect(page.getByTestId("markdown-notice")).toContainText("Line 23");
   await page.locator(".journal-open", { hasText: "From Markdown" }).click();
 
