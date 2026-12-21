@@ -19,6 +19,26 @@ test.beforeEach(async ({ page }) => {
 
 const HEADINGS = ["Brief", "1 Taste shopping", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 
+test("sections fold and unfold, keeping what was typed", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Fold me");
+  await page.getByLabel("The idea").fill("kept while folded");
+
+  for (const name of ["Brief", "1 Taste shopping"]) {
+    const toggle = page.getByRole("button", { name, exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  }
+  await expect(page.getByLabel("The idea")).toBeHidden();
+  await expect(page.locator("#stage-taste .stage-content")).toBeHidden();
+  // Other sections are untouched.
+  await expect(page.locator("#stage-assets .stage-content")).toBeVisible();
+
+  await page.getByRole("button", { name: "Brief", exact: true }).click();
+  await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");
+});
+
 test("make a journal, fill the brief, and it survives a reload", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
