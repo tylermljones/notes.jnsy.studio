@@ -66,16 +66,16 @@ Built and tested; waiting on the real-phone check. Design signed off 2026-12-22.
 
 ## Milestone 8: voice sketches for music journals (after Milestone 7)
 
-Not started. Design: [2026-12-22-voice-sketches-design.md](superpowers/specs/2026-12-22-voice-sketches-design.md), signed off by Tyler 2026-12-22 (several sketches per journal). Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. Every take is its own layer.
+Built and tested; waiting on the real-phone check. Design: [2026-12-22-voice-sketches-design.md](superpowers/specs/2026-12-22-voice-sketches-design.md), signed off by Tyler 2026-12-22 (several sketches per journal). Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. Every take is its own layer.
 
-- [ ] Mic allowed on this site only (`microphone=(self)`), with the browser's permission prompt and phone voice processing turned off
-- [ ] Recording on the audio clock (AudioWorklet), saved as mono WAV, with tests for the WAV encoding
-- [ ] Timing maths: start time to position in the loop, delay correction and per-layer nudge, with tests
-- [ ] Sketch settings and layers stored on the journal; export, import, Markdown and sync carry them (audio shows "File is on your other device" elsewhere)
-- [ ] Voice sketch card in Asset creation: tempo, bars, click, count-in, record one pass, layers with volume, mute, solo, nudge and delete
-- [ ] A take cut short (call, tab closed, permission revoked) is still saved
-- [ ] "Use as draft" mixes the audible layers into the draft slot, asking before replacing one
-- [ ] Playwright with a fake mic: record two layers, both loop together in time
+- [x] Mic allowed on this site only (`microphone=(self)`), with the browser's permission prompt and phone voice processing turned off (header test in `tests/e2e/voiceSketch.spec.ts`; fake-mic recording prompts and turns processing off in `sketchRecorder.ts`; 2026-12-22)
+- [x] Recording on the audio clock (AudioWorklet), saved as mono WAV, with tests for the WAV encoding (`tests/wav.test.ts` 7 tests; a throwaway Chromium check recorded the fake mic through the worklet; 2026-12-22)
+- [x] Timing maths: start time to position in the loop, delay correction and per-layer nudge, with tests (`tests/sketchTiming.test.ts`, includes two alignment tests: different loop starts and block sizes give identical samples; 2026-12-22)
+- [x] Sketch settings and layers stored on the journal; export, import, Markdown and sync carry them (audio shows "File is on your other device" elsewhere) (merge, library, Markdown, `.journal` pack tests, and setup-lock rule on sync; 2026-12-22)
+- [x] Voice sketch card in Asset creation: tempo, bars, click, count-in, record one pass, layers with volume, mute, solo, nudge and delete (`tests/e2e/voiceSketch.spec.ts`: record, reload, mute, solo, nudge, delete, click off, count-in countdown, Stop in count-in saves nothing, 375 px check; not yet looked at by eye; 2026-12-22)
+- [x] A take cut short (call, tab closed, permission revoked) is still saved (e2e: mic ends, page hidden, leaving the journal; closing the tab outright is best effort; 2026-12-22)
+- [x] "Use as draft" mixes the audible layers into the draft slot, asking before replacing one (e2e: draft appears and audit opens it, confirm before replacing; 2026-12-22)
+- [x] Playwright with a fake mic: record two layers, both loop together in time (e2e: two layers exactly one loop long and non-silent, lanes start on one clock time, mic tracks all ended, offline recording works; full suite 70 pass, `npm test` 243 pass; 2026-12-22)
 - [ ] Tyler tries it on his real phone with headphones: three layers line up by ear, and offline works
-- [ ] README and `docs/` updated to match
+- [x] README and `docs/` updated to match (README Voice sketches section, spec, design.md Milestone 8 section and decisions; 2026-12-22)
 
