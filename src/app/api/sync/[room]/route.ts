@@ -4,7 +4,7 @@ import { handleLive, storeFromEnv, SYNC_LIMITS, type LiveRequest } from "../../.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const store = storeFromEnv(process.env);
+const store = storeFromEnv(process.env, "sync");
 
 async function respond(request: Request, { params }: { params: Promise<{ room: string }> }) {
   const { room } = await params;

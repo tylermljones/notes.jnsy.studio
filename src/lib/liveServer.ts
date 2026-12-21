@@ -36,7 +36,7 @@ export const SYNC_LIMITS: RoomLimits = {
   ttlSeconds: null,
   messages: {
     notSetUp: "Journal sync isn't set up on this server yet.",
-    tooBig: "Your journals are too big to sync (the limit is about 2 MB of text). Nothing was lost; your journals are still safe on this device.",
+    tooBig: "Your journals are too big to sync (the limit is about 1.5 MB of text). Nothing was lost; your journals are still safe on this device.",
     forbidden: "That link can't change these journals.",
     ended: "Sync for these journals has been stopped.",
     changed: "Journals changed elsewhere.",
@@ -122,8 +122,9 @@ return 0`;
 type Call = (command: string[]) => Promise<unknown>;
 
 /** The same commands work over Upstash's REST API and a plain Redis connection. */
-function redisStore(call: Call): LiveStore {
-  const key = (room: string) => `live:${room}`;
+// The prefix keeps audio rooms and journal rooms apart, so one route can never touch (or change the expiry of) the other's.
+function redisStore(call: Call, prefix: string): LiveStore {
+  const key = (room: string) => `${prefix}:${room}`;
   return {
     async get(room) {
       const r = (await call(["HMGET", key(room), "v", "b", "w"])) as (string | null)[];
@@ -148,7 +149,7 @@ function redisStore(call: Call): LiveStore {
 }
 
 /** Upstash Redis over its REST API. */
-export function upstashStore(url: string, token: string): LiveStore {
+export function upstashStore(url: string, token: string, prefix = "live"): LiveStore {
   return redisStore(async (command) => {
     const res = await fetch(url, {
       method: "POST",
@@ -159,11 +160,11 @@ export function upstashStore(url: string, token: string): LiveStore {
     const body = (await res.json()) as { result?: unknown; error?: string };
     if (!res.ok || body.error) throw new Error(`store: ${body.error ?? res.status}`);
     return body.result;
-  });
+  }, prefix);
 }
 
 /** Any Redis by URL (what Vercel's Redis Cloud integration provides). One connection, reused while the server is warm. */
-export function redisUrlStore(url: string): LiveStore {
+export function redisUrlStore(url: string, prefix = "live"): LiveStore {
   let client: Promise<{ sendCommand: (args: string[]) => Promise<unknown> }> | null = null;
   const connect = () =>
     (client ??= import("redis").then(async ({ createClient }) => {
@@ -176,7 +177,7 @@ export function redisUrlStore(url: string): LiveStore {
       client = null;
       throw e;
     }));
-  const store = redisStore(async (command) => (await connect()).sendCommand(command));
+  const store = redisStore(async (command) => (await connect()).sendCommand(command), prefix);
   store.close = async () => {
     const c = client && (await client);
     client = null;
@@ -186,11 +187,11 @@ export function redisUrlStore(url: string): LiveStore {
 }
 
 /** The store for this deployment: Upstash or Redis if configured, else memory outside production. */
-export function storeFromEnv(env: Record<string, string | undefined>): LiveStore | null {
+export function storeFromEnv(env: Record<string, string | undefined>, prefix = "live"): LiveStore | null {
   const url = env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
-  if (env.LIVE_STORE !== "memory" && url && token) return upstashStore(url, token);
-  if (env.LIVE_STORE !== "memory" && env.REDIS_URL) return redisUrlStore(env.REDIS_URL);
+  if (env.LIVE_STORE !== "memory" && url && token) return upstashStore(url, token, prefix);
+  if (env.LIVE_STORE !== "memory" && env.REDIS_URL) return redisUrlStore(env.REDIS_URL, prefix);
   if (env.LIVE_STORE === "memory" || env.NODE_ENV !== "production") return memoryStore();
   return null;
 }

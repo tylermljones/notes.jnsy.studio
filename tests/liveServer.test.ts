@@ -64,6 +64,26 @@ test("live server: rate limit per address, rooms expire", async () => {
   assert.deepEqual((await handleLive(store, req("GET"))).json, { version: 0 });
 });
 
+test("sync server: only the room id, token hash, version and blob are stored, under its own prefix", { skip: !process.env.REDIS_TEST_URL }, async () => {
+  const { redisUrlStore } = await import("../src/lib/liveServer.ts");
+  const syncStore = redisUrlStore(process.env.REDIS_TEST_URL!, "sync");
+  const liveStore = redisUrlStore(process.env.REDIS_TEST_URL!);
+  const k = liveKeys(newLiveKey());
+  const r = (method: string, extra: Partial<LiveRequest> & { json?: unknown } = {}) => req(method, { room: k.room, authorization: `Bearer ${k.writeToken}`, ...extra });
+  assert.equal((await handleLive(syncStore, r("PUT", { json: { blob: "abc", baseVersion: 0 } }), SYNC_LIMITS)).status, 200);
+  const { createClient } = await import("redis");
+  const c = createClient({ url: process.env.REDIS_TEST_URL });
+  await c.connect();
+  assert.deepEqual(Object.keys(await c.hGetAll(`sync:${k.room}`)).sort(), ["b", "v", "w"]);
+  // The audio route can't see, change or re-expire a journal room.
+  assert.deepEqual((await handleLive(liveStore, r("GET"))).json, { version: 0 });
+  assert.equal(await c.ttl(`sync:${k.room}`), -1);
+  assert.equal((await handleLive(syncStore, r("DELETE"), SYNC_LIMITS)).status, 204);
+  await c.quit();
+  await syncStore.close!();
+  await liveStore.close!();
+});
+
 test("sync server: bigger cap, clear refusal, never expires, wrong token refused", async () => {
   let now = 0;
   const store = memoryStore(() => now);
@@ -75,7 +95,7 @@ test("sync server: bigger cap, clear refusal, never expires, wrong token refused
   assert.deepEqual(await sync("PUT", { json: { blob: big, baseVersion: 0 } }), { status: 200, json: { version: 1 } });
   const tooBig = await sync("PUT", { json: { blob: "a".repeat(SYNC_MAX_BLOB_CHARS + 1), baseVersion: 1 } });
   assert.equal(tooBig.status, 413);
-  assert.match((tooBig.json as { error: string }).error, /too big to sync.*2 MB.*safe on this device/);
+  assert.match((tooBig.json as { error: string }).error, /too big to sync.*1\.5 MB.*safe on this device/);
   // The refused write changed nothing.
   assert.equal(((await sync("GET")).json as { version: number }).version, 1);
 
