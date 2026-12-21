@@ -187,3 +187,86 @@ test("deleting a group ungroups journals that pointed at it", () => {
   assert.deepEqual(out.groups, {});
   assert.equal(out.journals.j1.groupId, null);
 });
+
+import { newLayer, newSketch, type Sketch } from "../src/lib/journal.ts";
+
+const layer = (id: string, extra = {}) => ({ ...newLayer(id, 1), id, fileElsewhere: true as const, ...extra });
+const sketch = (extra: Partial<Sketch> = {}): Sketch => ({ ...newSketch("idea", 1), id: "k1", layers: [layer("l1")], ...extra });
+const mergedSketches = (base: LibraryDoc | null, l: LibraryDoc, r: LibraryDoc) => mergeLibrary(base, l, r, opts).journals.j1.sketches;
+
+test("sketches: identical sides give an equal doc, and none stays none", () => {
+  const d = doc([journal({ sketches: [sketch()] })]);
+  assert.deepEqual(mergeLibrary(d, structuredClone(d), structuredClone(d), opts), d);
+  const plain = doc([journal()]);
+  const out = mergeLibrary(plain, structuredClone(plain), structuredClone(plain), opts);
+  assert.equal("sketches" in out.journals.j1, false);
+});
+
+test("sketches: a one-sided edit is taken, either way round", () => {
+  const base = doc([journal({ sketches: [sketch()] })]);
+  const edited = doc([journal({ updatedAt: T1, sketches: [sketch({ bpm: 120, layers: [layer("l1", { volumeDb: -6 })] })] })]);
+  for (const out of [mergedSketches(base, edited, base), mergedSketches(base, base, edited)]) {
+    assert.equal(out?.[0].bpm, 120);
+    assert.equal(out?.[0].layers[0].volumeDb, -6);
+  }
+});
+
+test("sketches: one added on one side is kept, and the first side to get one adds the field", () => {
+  const base = doc([journal()]);
+  const added = doc([journal({ updatedAt: T1, sketches: [sketch()] })]);
+  assert.deepEqual(mergedSketches(base, added, base)?.map((k) => k.id), ["k1"]);
+  assert.deepEqual(mergedSketches(base, base, added)?.map((k) => k.id), ["k1"]);
+});
+
+test("sketches: different layers added on both sides keep both, with no copies", () => {
+  const base = doc([journal({ sketches: [sketch()] })]);
+  const a = doc([journal({ updatedAt: T1, sketches: [sketch({ layers: [layer("l1"), layer("la")] })] })]);
+  const b = doc([journal({ updatedAt: T2, sketches: [sketch({ layers: [layer("l1"), layer("lb")] })] })]);
+  const out = mergedSketches(base, a, b)!;
+  assert.equal(out.length, 1);
+  assert.deepEqual(out[0].layers.map((l) => l.id).sort(), ["l1", "la", "lb"]);
+});
+
+test("sketches: the same layer edited on both sides, the later journal wins", () => {
+  const base = doc([journal({ sketches: [sketch()] })]);
+  const a = doc([journal({ updatedAt: T1, sketches: [sketch({ layers: [layer("l1", { name: "from a" })] })] })]);
+  const b = doc([journal({ updatedAt: T2, sketches: [sketch({ layers: [layer("l1", { name: "from b" })] })] })]);
+  assert.equal(mergedSketches(base, a, b)![0].layers[0].name, "from b");
+  assert.equal(mergedSketches(base, b, a)![0].layers[0].name, "from b");
+});
+
+test("sketches: a layer deleted on one side but edited on the other is kept", () => {
+  const base = doc([journal({ sketches: [sketch({ layers: [layer("l1"), layer("l2")] })] })]);
+  const deleted = doc([journal({ updatedAt: T1, sketches: [sketch({ layers: [layer("l1")] })] })]);
+  const edited = doc([journal({ updatedAt: T2, sketches: [sketch({ layers: [layer("l1"), layer("l2", { muted: true })] })] })]);
+  const out = mergedSketches(base, deleted, edited)![0].layers;
+  assert.deepEqual(out.map((l) => l.id), ["l1", "l2"]);
+  assert.equal(out[1].muted, true);
+  // Deleted on one side and untouched on the other really goes.
+  assert.deepEqual(mergedSketches(base, deleted, base)![0].layers.map((l) => l.id), ["l1"]);
+});
+
+test("sketches: a clash on a setting takes the later journal's value, other settings follow their own side", () => {
+  const base = doc([journal({ sketches: [sketch()] })]);
+  const a = doc([journal({ updatedAt: T1, sketches: [sketch({ bpm: 100, name: "renamed" })] })]);
+  const b = doc([journal({ updatedAt: T2, sketches: [sketch({ bpm: 140 })] })]);
+  const out = mergedSketches(base, a, b)![0];
+  assert.equal(out.bpm, 140);
+  assert.equal(out.name, "renamed");
+});
+
+test("sketches: loopSeconds is merged and dropped when unset", () => {
+  const base = doc([journal({ sketches: [sketch({ click: false })] })]);
+  const a = doc([journal({ updatedAt: T1, sketches: [sketch({ click: false, loopSeconds: 3.5 })] })]);
+  assert.equal(mergedSketches(base, a, base)![0].loopSeconds, 3.5);
+  const out = mergedSketches(base, base, structuredClone(base))![0];
+  assert.equal("loopSeconds" in out, false);
+});
+
+test("sketches: a sketch deleted on one side but edited on the other is kept", () => {
+  const base = doc([journal({ sketches: [sketch()] })]);
+  const deleted = doc([journal({ updatedAt: T1, sketches: [] })]);
+  const edited = doc([journal({ updatedAt: T2, sketches: [sketch({ bars: 8 })] })]);
+  assert.equal(mergedSketches(base, deleted, edited)![0].bars, 8);
+  assert.deepEqual(mergedSketches(base, deleted, base), []);
+});

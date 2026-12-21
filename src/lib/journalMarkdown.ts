@@ -1,4 +1,4 @@
-import { JOURNAL_TYPES, newJournal, safeUrl, tightenCopy, type Asset, type AuditNote, type Journal, type JournalType, type TasteItem } from "./journal.ts";
+import { JOURNAL_TYPES, newJournal, safeUrl, tightenCopy, type Asset, type AuditNote, type Journal, type JournalType, type Sketch, type TasteItem } from "./journal.ts";
 
 /** Stops an accidental huge drop. Text journals are tiny. */
 export const MARKDOWN_MAX_BYTES = 1024 * 1024;
@@ -209,9 +209,12 @@ export function journalToMarkdown(journal: Journal): string {
   const brief = [text("### Inspiration", journal.brief.inspiration), text("### Idea", journal.brief.idea), text("### What I want", journal.brief.wants)].flatMap((b) => b || []);
   section("## Brief", brief);
   section("## Taste shopping", links(journal.taste));
+  // Written like an asset so the existing import reads it back without a problem. The audio never travels in Markdown.
+  const sketchLine = (k: Sketch) =>
+    `- Voice sketch ${oneLine(k.name)} (${k.bpm} BPM, ${k.click ? `${k.bars} bars` : "no click"})${k.layers.length ? `: ${k.layers.map((l) => oneLine(l.name)).join(", ")}` : ""}`;
   section(
     "## Asset creation",
-    journal.assets.map((a) => `- ${oneLine(a.name)}${a.kind && a.kind !== "other" ? ` (${oneLine(a.kind)})` : ""}${a.why.trim() ? `: ${oneLine(a.why)}` : ""}`),
+    [...journal.assets.map((a) => `- ${oneLine(a.name)}${a.kind && a.kind !== "other" ? ` (${oneLine(a.kind)})` : ""}${a.why.trim() ? `: ${oneLine(a.why)}` : ""}`), ...(journal.sketches ?? []).map(sketchLine)],
   );
   section("## Critical audit", journal.auditNotes.map((n) => `- [${n.resolved ? "x" : " "}] ${oneLine(n.text)}`));
   section("## Tighten up", journal.tighten.trim() ? [journal.tighten.trim()] : []);

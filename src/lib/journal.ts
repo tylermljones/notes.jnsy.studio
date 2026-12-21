@@ -45,6 +45,32 @@ export const itemHasFile = (t: TasteItem) => t.kind !== "link" || !!t.preview?.h
 
 export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; fileName?: string; createdAt: number; fileElsewhere?: true };
 
+/** One recorded take in a voice sketch. Its audio is a mono WAV in the `files` store at `sketchSlot(sketchId, id)`, exactly one loop long. */
+export type SketchLayer = {
+  id: string;
+  name: string;
+  volumeDb: number;
+  muted: boolean;
+  soloed: boolean;
+  /** Applied at playback by rotating the samples, so the stored WAV never changes. */
+  nudgeMs: number;
+  createdAt: number;
+  /** Set when this came from another device's library and the audio didn't come with it. */
+  fileElsewhere?: true;
+};
+
+/** A loop made of stacked voice layers. `loopSeconds` is only set (and only used) when `click` is off. */
+export type Sketch = {
+  id: string;
+  name: string;
+  bpm: number;
+  bars: number;
+  click: boolean;
+  loopSeconds?: number;
+  layers: SketchLayer[];
+  createdAt: number;
+};
+
 export type AuditNote = { id: string; text: string; resolved: boolean; createdAt: number };
 
 export type Journal = {
@@ -68,6 +94,8 @@ export type Journal = {
   reflection: string;
   /** The project group it sits in on the start screen. Missing or null means Ungrouped. */
   groupId?: string | null;
+  /** Voice sketches (music journals). Older journals don't have it. */
+  sketches?: Sketch[];
   /** Hand-picked place in its list on the start screen, lowest first. Older journals don't have it. */
   order?: number;
 };
@@ -134,3 +162,14 @@ export function safeUrl(input: string): string | null {
 }
 
 export const fileKey = (journalId: string, slot: string) => `${journalId}/${slot}`;
+
+/** Where a layer's audio lives in the `files` store (used with `fileKey` / `putFile`). */
+export const sketchSlot = (sketchId: string, layerId: string) => `sketch/${sketchId}/${layerId}`;
+
+export function newSketch(name: string, now = Date.now()): Sketch {
+  return { id: crypto.randomUUID(), name, bpm: 90, bars: 4, click: true, layers: [], createdAt: now };
+}
+
+export function newLayer(name: string, now = Date.now()): SketchLayer {
+  return { id: crypto.randomUUID(), name, volumeDb: 0, muted: false, soloed: false, nudgeMs: 0, createdAt: now };
+}

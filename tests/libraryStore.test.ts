@@ -183,3 +183,45 @@ test("localChanged fires after every writer, and applyLibrary does not fire it",
   assert.equal(n, before, "remote changes are not local changes");
   off();
 });
+
+import { newLayer, newSketch, sketchSlot } from "../src/lib/journal.ts";
+
+const sketchJournal = async () => {
+  const k = { ...newSketch("idea", 1), layers: [{ ...newLayer("bass", 1), id: "l1" }, { ...newLayer("lead", 1), id: "l2" }] };
+  const j = await saveNewJournal({ ...newJournal("S", "music", 1), sketches: [k] });
+  await putFile(j.id, sketchSlot(k.id, "l1"), new Blob(["one"]));
+  await putFile(j.id, sketchSlot(k.id, "l2"), new Blob(["two"]));
+  return { j, k };
+};
+
+test("readLibrary marks sketch layers elsewhere, and applying it back changes nothing", async () => {
+  await clear();
+  const { j } = await sketchJournal();
+  const lib = await readLibrary();
+  assert.deepEqual(lib.journals[j.id].sketches?.[0].layers.map((l) => l.fileElsewhere), [true, true]);
+  assert.deepEqual(await applyLibrary(lib, lib), { applied: true, changedIds: [], groupsChanged: false });
+  assert.deepEqual(await loadJournal(j.id), j, "we hold the audio, so the flags stay off");
+});
+
+test("a layer deleted remotely leaves our audio bytes behind", async () => {
+  await clear();
+  const { j, k } = await sketchJournal();
+  const merged = await readLibrary();
+  merged.journals[j.id].sketches![0].layers = merged.journals[j.id].sketches![0].layers.filter((l) => l.id !== "l2");
+  assert.equal((await applyLibrary(merged)).applied, true);
+  assert.deepEqual((await loadJournal(j.id))?.sketches?.[0].layers.map((l) => l.id), ["l1"]);
+  assert.ok(await getFile(j.id, sketchSlot(k.id, "l2")), "bytes are never deleted for a remote change");
+  assert.ok(await getFile(j.id, sketchSlot(k.id, "l1")));
+});
+
+test("deleting the whole journal removes every sketch audio slot", async () => {
+  await clear();
+  const { j } = await sketchJournal();
+  const other = await saveNewJournal(newJournal("other", "music", 1));
+  await putFile(other.id, "final", new Blob(["x"]));
+  const merged = await readLibrary();
+  delete merged.journals[j.id];
+  assert.equal((await applyLibrary(merged)).applied, true);
+  assert.deepEqual([...(await listFiles(j.id)).keys()], []);
+  assert.deepEqual([...(await listFiles(other.id)).keys()], ["final"]);
+});

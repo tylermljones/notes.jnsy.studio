@@ -3,7 +3,7 @@
 // Files never go in: a file with metadata only is marked `fileElsewhere`, so the other device can show
 // that it exists without pretending it has the bytes. Pure (no browser APIs), so it runs in Node tests.
 
-import type { Asset, FileRef, Journal, TasteItem } from "./journal.ts";
+import type { Asset, FileRef, Journal, Sketch, TasteItem } from "./journal.ts";
 import { itemHasFile } from "./journal.ts";
 import type { Group } from "./journalGroups.ts";
 
@@ -41,6 +41,8 @@ const asset = (a: Asset): Asset => {
   return copy;
 };
 
+const sketch = (k: Sketch): Sketch => ({ ...structuredClone(k), layers: k.layers.map((l) => ({ ...structuredClone(l), fileElsewhere: true as const })) });
+
 export function toLibrary(journals: Journal[], groups: Group[]): LibraryDoc {
   const doc = emptyLibrary();
   for (const j of journals) {
@@ -52,6 +54,7 @@ export function toLibrary(journals: Journal[], groups: Group[]): LibraryDoc {
       draft: fileRef(j.draft),
       final: fileRef(j.final),
       ...(j.releaseItems ? { releaseItems: j.releaseItems.map(taste) } : {}),
+      ...(j.sketches ? { sketches: j.sketches.map(sketch) } : {}),
     };
   }
   for (const g of groups) doc.groups[g.id] = structuredClone(g);
@@ -95,6 +98,20 @@ const keepAsset = (m: Asset, local: Asset[] | undefined): Asset => {
   const { fileElsewhere: _gone, ...rest } = m;
   return rest;
 };
+// A layer's audio is only ever in this device's database, so a local layer without the flag holds its bytes.
+const keepSketch = (m: Sketch, local: Sketch[] | undefined): Sketch => {
+  const l = local?.find((x) => x.id === m.id);
+  if (!l) return m;
+  return {
+    ...m,
+    layers: m.layers.map((layer) => {
+      const ll = l.layers.find((x) => x.id === layer.id);
+      if (!layer.fileElsewhere || !ll || ll.fileElsewhere) return layer;
+      const { fileElsewhere: _gone, ...rest } = layer;
+      return rest;
+    }),
+  };
+};
 // Same name, size and date means the same file; a different one means the other device replaced it.
 const keepRef = (m: FileRef | null, l: FileRef | null | undefined): FileRef | null =>
   m && l && !l.fileElsewhere && l.name === m.name && l.size === m.size && l.addedAt === m.addedAt ? l : m;
@@ -108,5 +125,6 @@ export function resolve(m: Journal, l: Journal | undefined): Journal {
     draft: keepRef(m.draft, l.draft),
     final: keepRef(m.final, l.final),
     ...(m.releaseItems ? { releaseItems: m.releaseItems.map((t) => keepItem(t, l.releaseItems)) } : {}),
+    ...(m.sketches ? { sketches: m.sketches.map((k) => keepSketch(k, l.sketches)) } : {}),
   };
 }

@@ -101,3 +101,64 @@ test("mergeJournalCopies keeps typing and a remote change to another field, and 
   assert.equal(out.reflection, "from elsewhere");
   assert.equal(out.final?.fileElsewhere, undefined, "we hold the file");
 });
+
+import { newLayer, newSketch, sketchSlot } from "../src/lib/journal.ts";
+import { resolve } from "../src/lib/library.ts";
+
+const withSketch = (): Journal => {
+  const k = { ...newSketch("chorus idea", 1), id: "k1", layers: [{ ...newLayer("hum bass", 2), id: "l1" }, { ...newLayer("melody", 3), id: "l2" }] };
+  return { ...textOnly(), sketches: [k] };
+};
+
+test("sketch helpers: defaults and slot name", () => {
+  const k = newSketch("x", 7);
+  assert.deepEqual({ bpm: k.bpm, bars: k.bars, click: k.click, layers: k.layers, createdAt: k.createdAt }, { bpm: 90, bars: 4, click: true, layers: [], createdAt: 7 });
+  const l = newLayer("y", 8);
+  assert.deepEqual({ volumeDb: l.volumeDb, muted: l.muted, soloed: l.soloed, nudgeMs: l.nudgeMs, createdAt: l.createdAt }, { volumeDb: 0, muted: false, soloed: false, nudgeMs: 0, createdAt: 8 });
+  assert.equal(sketchSlot("a", "b"), "sketch/a/b");
+});
+
+test("toLibrary marks every sketch layer as elsewhere and leaves the source alone", () => {
+  const src = withSketch();
+  const j = toLibrary([src], []).journals.j1;
+  assert.deepEqual(j.sketches?.[0].layers.map((l) => l.fileElsewhere), [true, true]);
+  assert.equal(src.sketches?.[0].layers[0].fileElsewhere, undefined);
+});
+
+test("a journal without sketches stays without the field", () => {
+  const j = toLibrary([textOnly()], []).journals.j1;
+  assert.equal("sketches" in j, false);
+  assert.equal("sketches" in resolve(j, textOnly()), false);
+});
+
+test("sketches survive serialise and parse", () => {
+  const doc = toLibrary([withSketch()], []);
+  assert.deepEqual(parseLibrary(serializeLibrary(doc)), doc);
+});
+
+test("resolve keeps the state of a local layer that holds its audio", () => {
+  const local = withSketch();
+  local.sketches![0].layers[1].fileElsewhere = true; // l2's bytes are not here
+  const merged = toLibrary([local], []).journals.j1;
+  merged.sketches![0].layers.push({ ...newLayer("new remote", 4), id: "l3", fileElsewhere: true });
+  const out = resolve(merged, local).sketches![0].layers;
+  assert.equal(out[0].fileElsewhere, undefined, "we hold l1");
+  assert.equal(out[1].fileElsewhere, true, "we never had l2");
+  assert.equal(out[2].fileElsewhere, true, "l3 is only on the other device");
+});
+
+test("mergeJournalCopies keeps sketches from a local edit and a stored remote change", () => {
+  const loaded = withSketch();
+  const local = { ...loaded, sketches: [{ ...loaded.sketches![0], bpm: 120 }], updatedAt: 10 };
+  const stored = { ...loaded, reflection: "elsewhere", updatedAt: 20 };
+  const out = mergeJournalCopies(loaded, local, stored);
+  assert.equal(out.sketches?.[0].bpm, 120);
+  assert.deepEqual(out.sketches?.[0].layers.map((l) => l.id), ["l1", "l2"]);
+  assert.equal(out.sketches?.[0].layers[0].fileElsewhere, undefined, "we hold the audio");
+  assert.equal(out.reflection, "elsewhere");
+  // A layer added on the other device arrives too, marked as elsewhere.
+  const remote = { ...loaded, sketches: [{ ...loaded.sketches![0], layers: [...loaded.sketches![0].layers, { ...newLayer("far", 5), id: "l9" }] }], updatedAt: 30 };
+  const out2 = mergeJournalCopies(loaded, local, remote);
+  assert.deepEqual(out2.sketches?.[0].layers.map((l) => l.id), ["l1", "l2", "l9"]);
+  assert.equal(out2.sketches?.[0].bpm, 120);
+});
