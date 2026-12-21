@@ -37,7 +37,7 @@ Tick a task only once it's verified, and write how.
 
 ## Milestone 5: phone
 
-- [ ] Journal page comfortable to write in at 375 px wide (fixes included)
+- [x] Journal page comfortable to write in at 375 px wide (fixes included) (`tests/e2e/phone.spec.ts`: no sideways scroll, name field visible, all controls at least 32 px; full suite 46 pass, `npm test` 167 pass; screenshots looked at; 2026-12-22)
 - [ ] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds
 - [ ] Parked decision: QR code (needs a new dependency, Tyler to approve first)
 

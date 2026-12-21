@@ -321,3 +321,21 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .embed-play { position: relative; display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 22px; background: var(--panel); border: 1px solid var(--rule-strong); }
 .embed-poster:hover .embed-play, .embed-poster:focus-visible .embed-play { border-color: var(--accent); }
 @media (max-width: 480px) { .taste-card.wide { grid-column: auto; } }
+
+/* Phone (375 px): header controls wrap instead of squeezing the title to nothing, and tap targets are thumb-sized. */
+@media (max-width: 480px) {
+  .journal { padding: 20px 16px 96px; }
+  .journal-head { flex-wrap: wrap; gap: 4px 20px; }
+  .journal-head .title-input { order: -1; flex: 1 1 100%; min-width: 0; font-size: 18px; padding: 6px 0; }
+  main .link, .stage-rail a { min-height: 36px; display: inline-flex; align-items: center; }
+  main .link { padding: 0 2px; }
+  .home-link { display: inline-flex; align-items: center; min-height: 36px; }
+  .drag-handle { min-width: 36px; min-height: 36px; justify-content: center; }
+  .journals-head { flex-wrap: wrap; gap: 8px 16px; }
+  .journals-head .btn { white-space: nowrap; }
+  /* One swipeable strip instead of five wrapped rows above the first field. */
+  .stage-rail { flex-wrap: nowrap; overflow-x: auto; gap: 0; position: sticky; top: 0; z-index: 5; background: var(--bg); margin: 0 -16px; padding: 0 16px; border-bottom: 1px solid var(--rule); scrollbar-width: none; }
+  .stage-rail a { flex: none; white-space: nowrap; padding: 6px 12px; border-left: 0; border-bottom: 2px solid transparent; }
+  .stage-rail a.current { border-bottom-color: var(--accent); }
+  .stage { scroll-margin-top: 48px; }
+}
