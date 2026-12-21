@@ -66,7 +66,7 @@ Built and tested; waiting on the real-phone check. Design signed off 2026-12-22.
 
 ## Milestone 8: voice sketches for music journals (after Milestone 7)
 
-Not started. Design: [2026-12-22-voice-sketches-design.md](superpowers/specs/2026-12-22-voice-sketches-design.md), waiting on Tyler's approval. Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. Every take is its own layer.
+Not started. Design: [2026-12-22-voice-sketches-design.md](superpowers/specs/2026-12-22-voice-sketches-design.md), signed off by Tyler 2026-12-22 (several sketches per journal). Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. Every take is its own layer.
 
 - [ ] Mic allowed on this site only (`microphone=(self)`), with the browser's permission prompt and phone voice processing turned off
 - [ ] Recording on the audio clock (AudioWorklet), saved as mono WAV, with tests for the WAV encoding
