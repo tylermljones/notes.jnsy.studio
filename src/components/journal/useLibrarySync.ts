@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { onSyncStateChange } from "@/lib/libraryEvents";
+import { onSyncStateChange, syncStateChanged } from "@/lib/libraryEvents";
 import { LibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
 import { clearSyncState, getSyncState } from "@/lib/syncState";
 
@@ -25,12 +25,18 @@ export function useLibrarySync(): LibrarySyncStatus | null {
       sync?.stop();
       sync = null;
       runningKey = key;
-      if (!key) return setStatus(null);
+      // Keep an "ended" notice so the menu can say why sync turned off.
+      if (!key) return setStatus((s) => (s?.kind === "ended" ? s : null));
+      setStatus(null);
       sync = new LibrarySync(key, (s) => {
         if (cancelled) return;
         setStatus(s);
         // The room is gone, so there is nothing left to sync with; forget it so we stop asking.
-        if (s.kind === "ended") void clearSyncState().then(() => (runningKey = null));
+        if (s.kind === "ended") void getSyncState().then((now) => (now?.key === key ? clearSyncState() : undefined)).then(() => {
+          runningKey = null;
+          // Tell the menu the record is gone, so it stops saying sync is on.
+          syncStateChanged();
+        });
       });
     };
 

@@ -72,6 +72,12 @@ Each open session checks for changes every 5 seconds while the page is visible (
 
 The same steps are written down as test vectors (`tests/fixtures/live-vectors.json`) and cross-checked against Node's own HKDF, so the C++ plugin can prove it agrees byte for byte.
 
+### Journal sync
+
+"Sync my journals" on the start screen makes a private link like `notes.jnsy.studio/#sync=<key>`. Open it on a second device, press "Join sync", and your journals appear there. After that, edits on either device show up on the other within a few seconds, and writing offline sends when you're back online. There is no account: the link is the key, so treat it like a password.
+
+It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Only text syncs. Pictures, audio, video and PDFs stay on the device they were added on, and the other device shows "File is on your other device". If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copy and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
+
 ### Where things are stored
 
 Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a music draft is also saved as a one-file audio session (`projects`, `audio`) that the audit opens. Everything stays in the browser, so it is per device and per browser: use Export journal for backups. Sessions from earlier versions upgrade in place and keep their notes.
@@ -113,6 +119,12 @@ src/
   lib/live.ts              Pure: live link keys, encryption, three-way merge
   lib/liveSync.ts          Keeps a session in step with its live link (fetch, merge, send, retry)
   lib/liveServer.ts        Live link server logic and stores (memory, Redis), kept apart from Next for testing
+  lib/library.ts           Pure: the whole journal library as one text document, files left out
+  lib/libraryMerge.ts      Pure: three-way merge of two library documents
+  lib/librarySync.ts       Journal sync loop (fetch, merge, save, send, retry, offline)
+  lib/syncLink.ts          Pure: build a sync link, decide join / same / replace
+  app/api/sync/[room]/     The journal sync API route
+  components/SyncMenu.tsx  Start screen sync menu: turn on, copy link, status, stop
   app/api/live/[room]/     The live link API route
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
@@ -129,7 +141,7 @@ src/
   components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen: journals, plus the older audio-notes flow (drop zone, recent sessions)
 tests/*.test.ts            Unit tests
-tests/e2e/                 Playwright browser tests (one runs two browsers on one live link)
+tests/e2e/                 Playwright browser tests (some run two browsers on one live or sync link)
 ```
 
 The DSP, stem and header code is kept pure (no browser APIs) so it can be unit tested in Node.

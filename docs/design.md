@@ -19,7 +19,7 @@ Reuse the live link machinery (secret key in the `#`, encrypted blob in Redis, v
 | API route | `src/app/api/sync/[room]/route.ts` (new) | Same shape as the live route, with the journal settings. |
 | Sync loop | `src/lib/librarySync.ts` (new) | Fetch, merge, save locally, send. Copied from `liveSync.ts`: polls every 5 s while the page is visible, sends 600 ms after an edit. |
 | Local sync state | `src/lib/db.ts` | A new `syncState` store holding the key, server version and last agreed copy. Needs a database version bump with a migration. |
-| Screen | `src/components/SyncMenu.tsx` (new) | Start screen: turn on sync, copy link, status, stop sync. |
+| Screen | `src/components/SyncMenu.tsx` | Start screen, under the journal list: turn on sync, copy link (the link stays visible while sync is on), status, stop sync. Opening a `#sync=` link shows a "Join journal sync?" panel in `page.tsx` and does nothing until confirmed. |
 
 ## The library document
 
@@ -47,3 +47,4 @@ The base is the copy both sides last agreed on, saved with the sync state. This 
 - 2026-12-21: Pictures will sync later as shrunk, encrypted copies in file storage (Milestone 6). Audio and video stay on their own device. Why: pictures are most of what's worth seeing on a phone, and small enough to be cheap. First version stays text only so it ships sooner.
 - 2026-12-21: Encrypted blob in existing Redis rather than a readable database. Safer (no login to get wrong, a leak shows nothing) and easier (the encryption already exists).
 - 2026-12-21: Journal rooms never expire and have a bigger size cap. Journals shouldn't vanish after a quiet quarter.
+- 2026-12-22: The sync menu sits under the journal list, not above it, and the private link stays visible while sync is on. Why: above the list it pushed the drag-and-drop targets down the page; showing the link lets it be copied again later. Joining a link on a device already synced to a different one warns that it replaces the old link and does not delete the old server copy.

@@ -1,0 +1,95 @@
+import { test, expect, type Page } from "@playwright/test";
+import { watchErrors } from "./helpers";
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+async function prep(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("stemNotes.livePollMs", "500"));
+  await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "test" } }));
+}
+
+test("turn sync on in the menu, join from the link on a second device, then stop", async ({ browser }) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  const errors = [a, b].map(watchErrors);
+  await prep(a);
+  await prep(b);
+
+  await a.goto("/");
+  await a.getByRole("button", { name: "New journal" }).click();
+  await a.getByLabel("Journal name").fill("Menu journal");
+  await a.getByRole("button", { name: "Create journal" }).click();
+  // An asset with a file: it can't travel, so the other device must say so.
+  await a.locator("#stage-assets").getByRole("button", { name: "Add asset" }).click();
+  await a.locator("#stage-assets").getByLabel("Asset name").first().fill("Hero photo");
+  await a.locator("#stage-assets").getByTestId("asset-file-input").first().setInputFiles({ name: "hero.png", mimeType: "image/png", buffer: PNG });
+  await expect(a.locator("#stage-assets").getByText("hero.png")).toBeVisible();
+  await a.waitForTimeout(800); // debounced save
+  await a.goto("/");
+
+  await a.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(a.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+  const link = await a.getByLabel("Private sync link").inputValue();
+  expect(link).toContain("#sync=");
+
+  // Opening the link only asks. Nothing is joined until the person agrees.
+  await b.goto(link);
+  await expect(b.getByRole("region", { name: "Join journal sync" })).toBeVisible();
+  await b.waitForTimeout(1500);
+  await expect(b.locator(".journal-open")).toHaveCount(0);
+
+  await b.getByRole("button", { name: "Join sync" }).click();
+  await expect(b.locator(".journal-open").first()).toContainText("Menu journal", { timeout: 15_000 });
+  await expect(b.getByRole("region", { name: "Join journal sync" })).toHaveCount(0);
+  expect(b.url()).not.toContain("sync=");
+  await expect(b.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+
+  await b.locator(".journal-open").first().click();
+  await expect(b.locator("#stage-assets").getByText("File is on your other device")).toBeVisible();
+  await b.goto("/");
+
+  // Stopping on A deletes the server copy; B notices and says so.
+  a.once("dialog", (d) => void d.accept());
+  await a.getByRole("button", { name: "Stop sync" }).click();
+  await expect(a.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+  await expect(b.getByText(/Sync was stopped/)).toBeVisible({ timeout: 15_000 });
+  // Journals stay on both devices.
+  await expect(a.locator(".journal-open").first()).toContainText("Menu journal");
+  await expect(b.locator(".journal-open").first()).toContainText("Menu journal");
+
+  const expected = (m: string) => m.includes("404") || m.includes("410") || m.includes("ERR_");
+  for (const e of errors) expect(e.filter((m) => !expected(m))).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
+
+test("'Not now' leaves a sync link alone", async ({ page }) => {
+  await prep(page);
+  const key = "A".repeat(43);
+  const puts: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/sync/")) puts.push(r.method());
+  });
+  await page.goto(`/#sync=${key}`);
+  await expect(page.getByRole("region", { name: "Join journal sync" })).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByRole("region", { name: "Join journal sync" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible();
+  expect(page.url()).not.toContain("sync=");
+  expect(puts).toEqual([]);
+});
+
+test("joining a link that has nothing stored is refused and sends nothing", async ({ page }) => {
+  await prep(page);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/sync/") && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.goto(`/#sync=${"B".repeat(43)}`);
+  await page.getByRole("button", { name: "Join sync" }).click();
+  await expect(page.getByText(/Nothing is stored for this sync link/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible();
+  expect(writes).toEqual([]);
+});

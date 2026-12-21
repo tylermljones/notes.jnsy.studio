@@ -64,7 +64,7 @@ export function AssetsStage({ journal, update }: StageProps) {
               </label>
               <div className="asset-file">
                 {a.hasFile ? (
-                  <span>{a.fileName ?? "file attached"}</span>
+                  <span>{a.fileName ?? "file attached"}{a.fileElsewhere && <span className="muted"> · File is on your other device</span>}</span>
                 ) : (
                   <label className="link attach">
                     Attach a file

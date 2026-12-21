@@ -30,14 +30,14 @@ Tick a task only once it's verified, and write how.
 
 ## Milestone 4: the screen
 
-- [ ] Sync menu on the start screen: turn on, copy link, status, stop sync (deletes the server copy)
-- [ ] Open a `#sync=` link on a fresh device: confirm before joining, then journals appear
-- [ ] "File is on your other device" placeholder
-- [ ] README and `docs/` updated to match
+- [x] Sync menu on the start screen: turn on, copy link, status, stop sync (deletes the server copy) (`SyncMenu.tsx`; `tests/e2e/syncMenu.spec.ts` test 1 turns on, copies the link, stops, and checks the other device is told; `tests/syncLink.test.ts`; 2026-12-22)
+- [x] Open a `#sync=` link on a fresh device: confirm before joining, then journals appear (e2e tests 1 to 3: nothing fetched before Join, journals appear after, 'Not now' sends nothing, a stopped link is refused; 2026-12-22)
+- [x] "File is on your other device" placeholder (asset, taste board and draft; asset case checked in e2e test 1; the audit and board cases were only read and type-checked, not seen on screen; 2026-12-22)
+- [x] README and `docs/` updated to match (README Journal sync section and layout, design.md screen row and decision; 2026-12-22)
 
 ## Milestone 5: phone
 
-- [ ] Journal page comfortable to write in at 375 px wide (fixes included)
+- [x] Journal page comfortable to write in at 375 px wide (fixes included) (`tests/e2e/phone.spec.ts`: no sideways scroll, name field visible, all controls at least 32 px; full suite 46 pass, `npm test` 167 pass; screenshots looked at; 2026-12-22)
 - [ ] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds
 - [ ] Parked decision: QR code (needs a new dependency, Tyler to approve first)
 
@@ -61,4 +61,4 @@ Not started. Needs a short design first and Tyler's sign-off. Today the page nee
 - [ ] Offline states: clear messages for sync, live links and pasted players when there's no connection
 - [ ] Playwright: load once, go offline, reload, open a journal, add an entry, and it's still there after going back online
 - [ ] Tyler installs it on his real phone, turns on flight mode, opens it and writes an entry
-- [ ] README and `docs/` updated to match
+- [x] README and `docs/` updated to match (README Journal sync section and layout, design.md screen row and decision; 2026-12-22)

@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { newSyncKey } from "@/lib/live";
+import { onSyncStateChange } from "@/lib/libraryEvents";
+import { startLibrarySync, stopLibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
+import { getSyncState } from "@/lib/syncState";
+import { syncLinkFor } from "@/lib/syncLink";
+
+const WARNING = "This link is like a password: anyone who has it can read and change your journals. The server only holds an encrypted copy it can't read.";
+
+function Pill({ status }: { status: LibrarySyncStatus | null }) {
+  // Before the first cycle reports, sync is on but has said nothing yet.
+  const s = status ?? { kind: "syncing" as const };
+  const text = s.kind === "syncing" ? "Syncing…" : s.kind === "synced" ? "Synced" : s.kind === "offline" ? `Offline: ${s.message}` : "Sync stopped";
+  return (
+    <span className={`live-pill ${s.kind}`} role="status" data-testid="sync-status">
+      {text}
+    </span>
+  );
+}
+
+export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
+  // undefined = still reading; null = sync is off.
+  const [key, setKey] = useState<string | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const read = async () => {
+      const state = await getSyncState().catch(() => null);
+      if (!cancelled) setKey(state?.key ?? null);
+    };
+    void read();
+    const off = onSyncStateChange(() => void read());
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, []);
+
+  if (key === undefined) return null;
+
+  const link = key ? syncLinkFor(key, location) : "";
+
+  const copy = async () => {
+    setCopied(false);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopyFailed(false);
+      setCopied(true);
+    } catch {
+      // Clipboard can be blocked; show the text so it can still be copied by hand.
+      setCopyFailed(true);
+    }
+  };
+
+  const start = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await startLibrarySync(newSyncKey());
+    } catch {
+      setError("Couldn't turn sync on in this browser.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async () => {
+    if (!window.confirm("Stop sync? This deletes the copy on the server for all your devices. The journals stay on this device.")) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await stopLibrarySync();
+      setCopyFailed(false);
+      setCopied(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't stop sync.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="notes-pending sync-menu" aria-label="Sync menu">
+      {!key ? (
+        <>
+          {status?.kind === "ended" && <p>Sync was stopped. You can turn it on again to get a new private link.</p>}
+          <p className="muted">Keep your journals in step across your devices. {WARNING}</p>
+          <p>
+            <button type="button" className="btn" onClick={() => void start()} disabled={busy}>
+              Sync my journals
+            </button>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            <Pill status={status} /> <span className="muted">Journal sync is on.</span>
+          </p>
+          <p className="muted">{WARNING}</p>
+          <p>
+            <button type="button" className="btn" onClick={() => void copy()}>
+              Copy link
+            </button>{" "}
+            <button type="button" className="btn danger" onClick={() => void stop()} disabled={busy}>
+              Stop sync
+            </button>
+            {copied && <span className="muted" role="status"> Copied.</span>}
+          </p>
+          {/* Always visible after setup so the link can be read or typed into another device. */}
+          <input className="share-link" readOnly value={link} aria-label="Private sync link" onFocus={(e) => e.currentTarget.select()} />
+          {copyFailed && <p className="muted">Couldn't copy automatically. Select the link above and copy it by hand.</p>}
+        </>
+      )}
+      {error && <p className="error" style={{ margin: 0 }} role="alert">{error}</p>}
+    </section>
+  );
+}
