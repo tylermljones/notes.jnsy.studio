@@ -89,3 +89,15 @@ test("parse rejects junk, wrong format and newer versions", () => {
   assert.throws(() => parseLibrary(JSON.stringify({ ...emptyLibrary(), version: 2 })), LibraryError);
   assert.throws(() => parseLibrary(JSON.stringify({ format: "journal-library", version: 1 })), LibraryError);
 });
+
+import { mergeJournalCopies } from "../src/lib/journalMerge.ts";
+
+test("mergeJournalCopies keeps typing and a remote change to another field, and local file flags", () => {
+  const loaded = { ...newJournal("j", "music", 1), id: "j1", final: { name: "f.wav", size: 1, type: "audio/wav", addedAt: 2 } };
+  const local = { ...loaded, brief: { ...loaded.brief, idea: "typed" }, updatedAt: 10 };
+  const stored = { ...loaded, reflection: "from elsewhere", updatedAt: 20 };
+  const out = mergeJournalCopies(loaded, local, stored);
+  assert.equal(out.brief.idea, "typed");
+  assert.equal(out.reflection, "from elsewhere");
+  assert.equal(out.final?.fileElsewhere, undefined, "we hold the file");
+});

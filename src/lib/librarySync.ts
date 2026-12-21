@@ -12,8 +12,9 @@ import { clearSyncState, getSyncState, saveSyncState, type SyncState } from "./s
 
 export const POLL_MS = 5000;
 const EDIT_DELAY_MS = 600;
-/** How soon to try again when an open editor blocked applying. */
+/** How soon to try again when an open editor blocked applying; doubles each time, up to the poll interval. */
 const BLOCKED_RETRY_MS = 500;
+export const retryDelay = (misses: number, pollMs: number) => Math.min(BLOCKED_RETRY_MS * 2 ** misses, pollMs);
 const MAX_ATTEMPTS = 4;
 
 export type LibrarySyncStatus =
@@ -29,8 +30,11 @@ export class LibrarySyncEndedError extends Error {}
 export type LibraryPort = {
   flush: () => Promise<void>;
   read: () => Promise<LibraryDoc>;
-  /** `applied: false` means an open editor has unsaved changes to an affected journal. */
-  apply: (merged: LibraryDoc) => Promise<{ applied: boolean }>;
+  /**
+   * `applied: false` means nothing was written: an open editor has unsaved changes to an affected journal,
+   * or (`changed`) the library no longer matches `expected`, so the merge is out of date.
+   */
+  apply: (merged: LibraryDoc, expected: LibraryDoc) => Promise<{ applied: boolean; changed?: boolean }>;
 };
 export type StatePort = { get: () => Promise<SyncState | null>; save: (s: SyncState) => Promise<void> };
 
@@ -92,9 +96,13 @@ export async function syncLibraryOnce(deps: SyncDeps): Promise<SyncOutcome> {
     const merged = mergeLibrary(saved.base, local, remote ?? emptyLibrary());
 
     if (!same(merged, local)) {
-      // Something changed here while we were talking to the server: merge again rather than overwrite it.
-      if (!same(await port.read(), local)) continue;
-      if (!(await port.apply(merged)).applied) return { kind: "blocked" };
+      // The store checks `local` is still what's stored, inside the same transaction as the writes,
+      // so a change made while we were talking to the server is merged again rather than overwritten.
+      if (!(await port.apply(merged, local)).applied) return { kind: "blocked" };
+      // Remember where we are before sending. If the send fails, the next cycle merges from here
+      // instead of repeating this merge (which would nest "Other version" text), and a deletion
+      // made meanwhile can't bring the old copy back.
+      await store.save({ key: keys.key, version, base: remote ?? emptyLibrary() });
     }
 
     if (remote && same(merged, remote)) {
@@ -130,6 +138,7 @@ export class LibrarySync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  private misses = 0;
   private stopped = false;
   private pollMs: number;
   private off: () => void;
@@ -159,7 +168,9 @@ export class LibrarySync {
 
   /** Call after a local change. */
   nudge() {
-    this.schedule(EDIT_DELAY_MS);
+    // A cycle in progress may have read before this edit: go again straight after it.
+    if (this.running) this.again = true;
+    else this.schedule(EDIT_DELAY_MS);
   }
 
   private onVisible = () => {
@@ -201,11 +212,13 @@ export class LibrarySync {
       const out = await syncLibraryOnce({ keys: this.keys, ...this.opts });
       if (this.stopped) return this.pollMs;
       if (out.kind === "synced") {
+        this.misses = 0;
         this.onStatus({ kind: "synced", at: Date.now() });
         return this.pollMs;
       }
-      this.onStatus({ kind: out.kind === "busy" ? "offline" : "syncing", ...(out.kind === "busy" ? { message: "Busy, retrying" } : {}) } as LibrarySyncStatus);
-      return BLOCKED_RETRY_MS;
+      // Blocked or busy: still working on it, so not "offline".
+      this.onStatus({ kind: "syncing" });
+      return retryDelay(this.misses++, this.pollMs);
     } catch (e) {
       if (e instanceof LibrarySyncEndedError) {
         this.stop();
@@ -227,12 +240,15 @@ export async function startLibrarySync(key: string): Promise<void> {
   syncStateChanged();
 }
 
-/** Turn sync off here, then (best effort) delete the room so other devices see it ended. */
+/** Delete the room so other devices see it ended, then turn sync off here. Throws if the room can't be deleted. */
 export async function stopLibrarySync(fetchFn: typeof fetch = globalThis.fetch.bind(globalThis)): Promise<void> {
   const have = await getSyncState();
+  if (have) {
+    const keys = syncKeys(have.key);
+    const res = await fetchFn(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => null);
+    // Keep the record if the server wasn't reached, so "stop" can be tried again and other devices aren't left syncing.
+    if (!res || !(res.ok || res.status === 404)) throw new Error("Couldn't stop sync. Check you're online and try again.");
+  }
   await clearSyncState();
   syncStateChanged();
-  if (!have) return;
-  const keys = syncKeys(have.key);
-  await fetchFn(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => undefined);
 }

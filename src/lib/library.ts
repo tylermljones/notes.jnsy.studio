@@ -81,3 +81,32 @@ export function parseLibrary(text: string): LibraryDoc {
 }
 
 export const serializeLibrary = (doc: LibraryDoc): string => JSON.stringify(doc);
+
+// The merged copy marks every file as living elsewhere. Where this device does hold the file, keep it that way.
+const keepItem = (m: TasteItem, local: TasteItem[] | undefined): TasteItem => {
+  const l = local?.find((x) => x.id === m.id);
+  if (!m.fileElsewhere || !l || l.fileElsewhere) return m;
+  const { fileElsewhere: _gone, ...rest } = m;
+  return rest;
+};
+const keepAsset = (m: Asset, local: Asset[] | undefined): Asset => {
+  const l = local?.find((x) => x.id === m.id);
+  if (!m.fileElsewhere || !l || l.fileElsewhere) return m;
+  const { fileElsewhere: _gone, ...rest } = m;
+  return rest;
+};
+// Same name, size and date means the same file; a different one means the other device replaced it.
+const keepRef = (m: FileRef | null, l: FileRef | null | undefined): FileRef | null =>
+  m && l && !l.fileElsewhere && l.name === m.name && l.size === m.size && l.addedAt === m.addedAt ? l : m;
+
+export function resolve(m: Journal, l: Journal | undefined): Journal {
+  if (!l) return m;
+  return {
+    ...m,
+    taste: m.taste.map((t) => keepItem(t, l.taste)),
+    assets: m.assets.map((a) => keepAsset(a, l.assets)),
+    draft: keepRef(m.draft, l.draft),
+    final: keepRef(m.final, l.final),
+    ...(m.releaseItems ? { releaseItems: m.releaseItems.map((t) => keepItem(t, l.releaseItems)) } : {}),
+  };
+}

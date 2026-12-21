@@ -5,7 +5,7 @@ import { handleLive, memoryStore, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveSto
 import { newSyncKey, syncKeys } from "../src/lib/live.ts";
 import { emptyLibrary, toLibrary, type LibraryDoc } from "../src/lib/library.ts";
 import { newJournal } from "../src/lib/journal.ts";
-import { LibrarySync, LibrarySyncEndedError, startLibrarySync, stopLibrarySync, syncLibraryOnce, type LibraryPort, type StatePort } from "../src/lib/librarySync.ts";
+import { LibrarySync, LibrarySyncEndedError, retryDelay, startLibrarySync, stopLibrarySync, syncLibraryOnce, type LibraryPort, type StatePort } from "../src/lib/librarySync.ts";
 import { getSyncState, saveSyncState } from "../src/lib/syncState.ts";
 import { onSyncStateChange } from "../src/lib/libraryEvents.ts";
 import { getDb } from "../src/lib/db.ts";
@@ -15,11 +15,16 @@ import type { SyncState } from "../src/lib/syncState.ts";
 // A fake server: the real request handler over the memory store, behind a fetch-shaped function.
 function server(store: LiveStore = memoryStore()) {
   const log: { method: string; body?: string }[] = [];
-  const state = { down: false, conflicts: 0 };
+  const state = { down: false, conflicts: 0, putFails: [] as ("net" | number)[] };
   const fetchFn = (async (input: string, init: RequestInit = {}) => {
     if (state.down) throw new TypeError("fetch failed");
     const u = new URL(input, "http://x");
     const method = init.method ?? "GET";
+    if (method === "PUT" && state.putFails.length) {
+      const f = state.putFails.shift()!;
+      if (f === "net") throw new TypeError("fetch failed");
+      return new Response(JSON.stringify({ error: "too big" }), { status: f });
+    }
     log.push({ method, body: init.body as string | undefined });
     if (method === "PUT" && state.conflicts > 0) {
       state.conflicts--;
@@ -52,8 +57,9 @@ function device(key: string, fetchFn: typeof fetch, docs: LibraryDoc = emptyLibr
   const port: LibraryPort = {
     flush: async () => {},
     read: async () => structuredClone(d.doc),
-    apply: async (merged) => {
+    apply: async (merged, expected) => {
       if (d.dirty) return { applied: false };
+      if (expected && JSON.stringify(expected) !== JSON.stringify(d.doc)) return { applied: false, changed: true };
       d.doc = structuredClone(merged);
       d.applies++;
       return { applied: true };
@@ -225,6 +231,125 @@ test("startLibrarySync and stopLibrarySync write and clear the record, tell list
   assert.equal(await getSyncState(), null);
   assert.equal(await s.store.get(k.room), null);
   assert.equal(fired, 3);
+});
+
+const count = (text: string, needle: string) => text.split(needle).length - 1;
+
+test("a failed send after a clash does not merge the same clash again", async () => {
+  for (const fail of ["net", 413] as const) {
+    const s = server();
+    const key = newSyncKey();
+    const a = device(key, s.fetch, lib(journal("one", "j1")));
+    const b = device(key, s.fetch);
+    await a.sync();
+    await b.sync();
+    a.d.doc.journals.j1 = { ...a.d.doc.journals.j1, brief: { ...a.d.doc.journals.j1.brief, idea: "from A" }, updatedAt: 50 };
+    b.d.doc.journals.j1 = { ...b.d.doc.journals.j1, brief: { ...b.d.doc.journals.j1.brief, idea: "from B" }, updatedAt: 60 };
+    await a.sync();
+    s.state.putFails = [fail];
+    await assert.rejects(b.sync());
+    await b.sync();
+    const idea = b.d.doc.journals.j1.brief.idea;
+    assert.equal(count(idea, "Other version"), 1, `after ${fail}: ${idea}`);
+    assert.ok(idea.includes("from A") && idea.includes("from B"));
+  }
+});
+
+test("a failed send after a clash keeps one copy of a clashing taste item", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const base = { ...journal("one", "j1"), taste: [{ id: "t1", kind: "link" as const, title: "Song", note: "", createdAt: 1 }] };
+  const a = device(key, s.fetch, lib(base as never));
+  const b = device(key, s.fetch);
+  await a.sync();
+  await b.sync();
+  a.d.doc.journals.j1 = { ...a.d.doc.journals.j1, taste: [{ ...base.taste[0], note: "A note" }], updatedAt: 50 } as never;
+  b.d.doc.journals.j1 = { ...b.d.doc.journals.j1, taste: [{ ...base.taste[0], note: "B note" }], updatedAt: 60 } as never;
+  await a.sync();
+  s.state.putFails = ["net"];
+  await assert.rejects(b.sync());
+  await b.sync();
+  const titles = b.d.doc.journals.j1.taste.map((t) => t.title);
+  assert.ok(titles.filter((t) => t.includes("(other version)")).length <= 1, titles.join(","));
+  assert.ok(!titles.some((t) => t.includes("(other version) (other version)")));
+});
+
+test("a change landing between read and apply is not overwritten", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const a = device(key, s.fetch, lib(journal("one", "j1")));
+  const b = device(key, s.fetch);
+  await a.sync();
+  a.d.doc.journals.j2 = journal("two", "j2") as never;
+  await a.sync();
+  // B reads, then a local write lands before apply.
+  const read = b.port.read;
+  b.port.read = async () => {
+    const out = await read();
+    b.port.read = read;
+    b.d.doc.journals.late = journal("late", "late") as never;
+    return out;
+  };
+  assert.equal((await b.sync()).kind, "blocked");
+  assert.ok(b.d.doc.journals.late, "the late write survives");
+  assert.equal((await b.sync()).kind, "synced");
+  assert.ok(b.d.doc.journals.late && b.d.doc.journals.j2);
+});
+
+test("retry delays back off up to the poll interval", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((n) => retryDelay(n, 5000)), [500, 1000, 2000, 4000, 5000, 5000]);
+  assert.equal(retryDelay(3, 1500), 1500);
+});
+
+test("an edit while a cycle is running syncs right after it, not a full poll later", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const a = device(key, s.fetch, lib(journal("one", "j1")));
+  let flushes = 0;
+  a.port.flush = async () => {
+    flushes++;
+    await new Promise((r) => setTimeout(r, 100));
+  };
+  const ls = new LibrarySync(key, () => {}, { fetch: s.fetch, port: a.port, state: a.state, pollMs: 5000 });
+  await new Promise((r) => setTimeout(r, 40));
+  ls.nudge();
+  await new Promise((r) => setTimeout(r, 400));
+  ls.stop();
+  assert.equal(flushes, 2);
+});
+
+test("repeated conflicts show as syncing, not offline", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const a = device(key, s.fetch, lib(journal("one", "j1")));
+  await a.sync();
+  a.d.doc.journals.j2 = journal("two", "j2") as never;
+  s.state.conflicts = 100;
+  const seen: { kind: string; message?: string }[] = [];
+  const ls = new LibrarySync(key, (st) => seen.push(st), { fetch: s.fetch, port: a.port, state: a.state, pollMs: 5000 });
+  await new Promise((r) => setTimeout(r, 200));
+  ls.stop();
+  assert.ok(!seen.some((x) => x.kind === "offline"));
+  assert.deepEqual(seen.at(-1), { kind: "syncing" });
+});
+
+test("stopLibrarySync keeps the record when the room can't be deleted, clears it on ok or 404", async () => {
+  const d = await getDb();
+  await d.clear("syncState");
+  const key = newSyncKey();
+  await startLibrarySync(key);
+  const respond = (status: number) => (async () => new Response(null, { status })) as unknown as typeof fetch;
+  const offline = (async () => {
+    throw new TypeError("fetch failed");
+  }) as unknown as typeof fetch;
+  await assert.rejects(stopLibrarySync(offline), /Couldn't stop sync\. Check you're online and try again\./);
+  await assert.rejects(stopLibrarySync(respond(500)), /Couldn't stop sync/);
+  assert.equal((await getSyncState())?.key, key);
+  await stopLibrarySync(respond(404));
+  assert.equal(await getSyncState(), null);
+  await startLibrarySync(key);
+  await stopLibrarySync(respond(200));
+  assert.equal(await getSyncState(), null);
 });
 
 test("the real store works as the port", async () => {

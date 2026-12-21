@@ -100,6 +100,9 @@ test("both devices edit the same field offline: both versions are kept", async (
 
   for (const p of [a, b]) {
     await expect(p.getByLabel("The idea")).toHaveValue(/Other version/, { timeout: 20_000 });
+    // Settle, then make sure the clash was merged once, not nested.
+    await p.waitForTimeout(2000);
+    expect(((await p.getByLabel("The idea").inputValue()).match(/Other version/g) ?? []).length).toBe(1);
     await expect(p.getByLabel("The idea")).toHaveValue(/Idea from A/);
     await expect(p.getByLabel("The idea")).toHaveValue(/Idea from B/);
   }

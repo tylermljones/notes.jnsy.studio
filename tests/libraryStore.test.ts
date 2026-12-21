@@ -103,8 +103,33 @@ test("local files are never clobbered: flags clear where we hold the file, stay 
   assert.deepEqual(after.draft, j.draft, "same name, size and date keeps our FileRef with its session");
   assert.equal(after.final?.fileElsewhere, true, "replaced final is theirs now");
   assert.ok(await getFile(j.id, "taste/t1"), "our image stays");
-  assert.equal(await getFile(j.id, "final"), null, "the replaced final's old bytes are dropped");
-  assert.deepEqual([...(await listFiles(j.id)).keys()], ["taste/t1"]);
+  assert.ok(await getFile(j.id, "final"), "bytes are only deleted with the whole journal, never for a remote ref change");
+  assert.deepEqual([...(await listFiles(j.id)).keys()].sort(), ["final", "taste/t1"]);
+});
+
+test("apply refuses and writes nothing when the library changed since it was read", async () => {
+  await clear();
+  const j = await saveNewJournal(newJournal("first", "music", 1));
+  const read = await readLibrary();
+  const merged = structuredClone(read);
+  merged.journals[j.id] = { ...merged.journals[j.id], name: "remote" };
+  // A local write lands between the read and the apply.
+  await saveJournal({ ...j, name: "typed meanwhile" });
+  const res = await applyLibrary(merged, read);
+  assert.deepEqual(res, { applied: false, changed: true, changedIds: [], groupsChanged: false });
+  assert.equal((await loadJournal(j.id))?.name, "typed meanwhile");
+  assert.equal((await applyLibrary(merged, await readLibrary())).applied, true);
+});
+
+test("a remote draft change keeps the local audio session", async () => {
+  await clear();
+  const session: Project = { id: "sess", name: "s", createdAt: 1, updatedAt: 1, mix: null as never, notes: [], stems: [] };
+  await saveProject(session, new Map());
+  const j = await saveNewJournal({ ...newJournal("m", "music", 1), draft: { name: "a.wav", size: 3, type: "audio/wav", addedAt: 2, sessionId: "sess" } });
+  const merged = await readLibrary();
+  merged.journals[j.id] = { ...merged.journals[j.id], draft: { name: "b.wav", size: 4, type: "audio/wav", addedAt: 3, fileElsewhere: true } };
+  await applyLibrary(merged);
+  assert.ok(await loadProject("sess"));
 });
 
 test("an open editor with unsaved changes blocks apply and nothing is written", async () => {
