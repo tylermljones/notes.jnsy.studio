@@ -345,3 +345,18 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* Update prompt */
 .update-banner { position: fixed; left: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 16px; padding: 10px 14px; border: 1px solid var(--rule-strong); border-left: 2px solid var(--accent); background: var(--panel); }
+.join-scan { display: grid; gap: 6px; justify-items: start; margin-top: 8px; }
+.join-scan video { width: min(100%, 320px); aspect-ratio: 4 / 3; object-fit: cover; background: #000; border-radius: 2px; }
+/* 16px stops iPhones zooming in on focus; the height keeps it easy to tap. */
+.join-input { min-height: 40px; font-size: 16px; padding: 6px 8px; box-sizing: border-box; }
+.sync-menu { gap: 0; }
+.sync-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.sync-hide { margin-left: auto; }
+.sync-part { padding: 12px 0; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+.sync-part:first-of-type { border-top: 0; }
+.sync-part .sync-title { font-size: 14px; font-weight: 600; }
+.sync-link-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.sync-link-row .join-input { flex: 1; min-width: 160px; width: auto; }
+.sync-warning { font-size: 12px; margin-top: 10px !important; }
+.sync-foot { margin-top: 10px !important; padding-top: 10px; border-top: 1px solid var(--rule); }
+.sync-foot .link.danger { color: var(--danger); }

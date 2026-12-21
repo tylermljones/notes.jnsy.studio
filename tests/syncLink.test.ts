@@ -16,3 +16,18 @@ test("joinKind tells joining, same key and a different key apart", () => {
   assert.equal(joinKind("a", "a"), "same");
   assert.equal(joinKind("a", "b"), "replace");
 });
+
+test("a pasted full link, a bare hash, or a link with spaces and a new line all give the key", () => {
+  const key = newSyncKey();
+  assert.equal(syncKeyFrom(`https://notes.example/#sync=${key}`), key);
+  assert.equal(syncKeyFrom(`#sync=${key}`), key);
+  assert.equal(syncKeyFrom(`  https://notes.example/#sync=${key}\n`.trim()), key);
+});
+
+test("things that aren't sync links give no key", () => {
+  const key = newSyncKey();
+  assert.equal(syncKeyFrom(""), null);
+  assert.equal(syncKeyFrom("https://example.com"), null);
+  assert.equal(syncKeyFrom(`https://notes.example/#live=${key}`), null);
+  assert.equal(syncKeyFrom(`https://notes.example/#sync=${key.slice(0, 20)}`), null);
+});

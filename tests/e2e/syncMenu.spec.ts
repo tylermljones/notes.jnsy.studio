@@ -128,3 +128,49 @@ test("joining a link that has nothing stored is refused and sends nothing", asyn
   await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test("join screen: a pasted link asks first, a bad one is refused, and nothing is sent until Join", async ({ page }) => {
+  await prep(page);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/sync/") && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.goto("/");
+  const box = page.getByRole("region", { name: "Join sync from another device" });
+  await expect(box).toBeVisible();
+  await expect(box.getByRole("button", { name: "Join with link" })).toBeDisabled();
+
+  await box.getByLabel("Sync link to join").fill("https://example.com/not-a-sync-link");
+  await box.getByRole("button", { name: "Join with link" }).click();
+  await expect(box.getByRole("alert")).toContainText("doesn't look like a sync link");
+  await expect(page.getByRole("region", { name: "Join journal sync" })).toHaveCount(0);
+
+  await box.getByLabel("Sync link to join").fill(`  https://notes.example/#sync=${"C".repeat(43)}  `);
+  await box.getByRole("button", { name: "Join with link" }).click();
+  await expect(page.getByRole("region", { name: "Join journal sync" })).toBeVisible();
+  // Same confirm step as an opened link: a link with nothing stored is still refused.
+  await page.getByRole("button", { name: "Join sync" }).click();
+  await expect(page.getByText(/Nothing is stored for this sync link/)).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("join screen: the camera opens and closes, and the panel goes once sync is on", async ({ browser }) => {
+  const ctx = await browser.newContext({ permissions: ["camera"] });
+  const page = await ctx.newPage();
+  await prep(page);
+  await page.goto("/");
+  const box = page.getByRole("region", { name: "Join sync from another device" });
+  await box.getByRole("button", { name: "Scan QR code" }).click();
+  await expect(box.getByTestId("join-video")).toBeVisible();
+  await expect(box.getByText("Point the camera at the QR code")).toBeVisible();
+  await box.getByRole("button", { name: "Close camera" }).click();
+  await expect(box.getByTestId("join-video")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(page.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+  await expect(box).toHaveCount(0);
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Stop sync" }).click();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+  await ctx.close();
+});
