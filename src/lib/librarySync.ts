@@ -207,29 +207,41 @@ export class LibrarySync {
 
   /** Returns how long to wait before the next cycle. */
   private async syncOnce(): Promise<number> {
-    this.onStatus({ kind: "syncing" });
+    // Once synced, routine polls stay silent so the screen doesn't flicker when nothing has changed.
+    if (this.lastKind !== "synced") this.report({ kind: "syncing" });
     try {
       const out = await syncLibraryOnce({ keys: this.keys, ...this.opts });
       if (this.stopped) return this.pollMs;
       if (out.kind === "synced") {
         this.misses = 0;
-        this.onStatus({ kind: "synced", at: Date.now() });
+        this.report({ kind: "synced", at: Date.now() });
         return this.pollMs;
       }
       // Blocked or busy: still working on it, so not "offline".
-      this.onStatus({ kind: "syncing" });
+      this.report({ kind: "syncing" });
       return retryDelay(this.misses++, this.pollMs);
     } catch (e) {
       if (e instanceof LibrarySyncEndedError) {
         this.stop();
-        this.onStatus({ kind: "ended", message: e.message });
+        this.report({ kind: "ended", message: e.message });
         return this.pollMs;
       }
       // A failed fetch is a TypeError; anything else is the server explaining itself.
       const message = !(e instanceof TypeError) && e instanceof Error ? e.message : online() ? "Can't reach the server, retrying" : "Offline, retrying";
-      if (!this.stopped) this.onStatus({ kind: "offline", message });
+      if (!this.stopped) this.report({ kind: "offline", message });
       return this.pollMs;
     }
+  }
+
+  // Only tell the screen when the kind or message actually changes, not on every poll.
+  private lastKind: LibrarySyncStatus["kind"] | null = null;
+  private lastMessage: string | undefined;
+  private report(s: LibrarySyncStatus) {
+    const message = "message" in s ? s.message : undefined;
+    if (s.kind === this.lastKind && message === this.lastMessage) return;
+    this.lastKind = s.kind;
+    this.lastMessage = message;
+    this.onStatus(s);
   }
 }
 

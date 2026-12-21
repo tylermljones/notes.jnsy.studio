@@ -65,6 +65,39 @@ test("turn sync on in the menu, join from the link on a second device, then stop
   await ctxB.close();
 });
 
+test("once synced the status stays put between polls, and the box can be hidden and shown", async ({ page }) => {
+  await prep(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sync my journals" }).click();
+  const pill = page.getByTestId("sync-status");
+  await expect(pill).toContainText("Synced", { timeout: 15_000 });
+
+  // Polls run every 500 ms here. Watch for 3 s: the pill must never flip back to "Syncing…".
+  await pill.evaluate((el) => {
+    (window as unknown as { seen: string[] }).seen = [];
+    new MutationObserver(() => (window as unknown as { seen: string[] }).seen.push(el.textContent ?? "")).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+
+  // Hide keeps sync running and survives a reload.
+  await page.getByRole("button", { name: "Hide" }).click();
+  await expect(page.getByRole("region", { name: "Sync menu" })).toHaveCount(0);
+  await expect(page.getByText("Journal sync is on.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Show sync" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sync menu" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show sync" }).click();
+  await expect(page.getByRole("region", { name: "Sync menu" })).toBeVisible();
+  await expect(page.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+
+  // Clean up the server copy.
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Stop sync" }).click();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+});
+
 test("'Not now' leaves a sync link alone", async ({ page }) => {
   await prep(page);
   const key = "A".repeat(43);

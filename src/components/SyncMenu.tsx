@@ -7,6 +7,7 @@ import { startLibrarySync, stopLibrarySync, type LibrarySyncStatus } from "@/lib
 import { getSyncState } from "@/lib/syncState";
 import { syncLinkFor } from "@/lib/syncLink";
 
+const HIDE_KEY = "stemNotes.syncMenuHidden";
 const WARNING = "This link is like a password: anyone who has it can read and change your journals. The server only holds an encrypted copy it can't read.";
 
 function Pill({ status }: { status: LibrarySyncStatus | null }) {
@@ -27,6 +28,14 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Remembered per browser, so a linked device can keep the box out of the way.
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => setHidden(localStorage.getItem(HIDE_KEY) === "1"), []);
+  const setHiddenSaved = (h: boolean) => {
+    setHidden(h);
+    if (h) localStorage.setItem(HIDE_KEY, "1");
+    else localStorage.removeItem(HIDE_KEY);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +94,19 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
     }
   };
 
+  // Problems (offline, ended) still show the full box, so a hidden box never hides a real fault.
+  const fault = status?.kind === "offline" || status?.kind === "ended";
+  if (key && hidden && !fault) {
+    return (
+      <p className="muted sync-menu-hidden">
+        Journal sync is on.{" "}
+        <button type="button" className="btn" onClick={() => setHiddenSaved(false)}>
+          Show sync
+        </button>
+      </p>
+    );
+  }
+
   return (
     <section className="notes-pending sync-menu" aria-label="Sync menu">
       {!key ? (
@@ -109,6 +131,9 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
             </button>{" "}
             <button type="button" className="btn danger" onClick={() => void stop()} disabled={busy}>
               Stop sync
+            </button>{" "}
+            <button type="button" className="btn" onClick={() => setHiddenSaved(true)}>
+              Hide
             </button>
             {copied && <span className="muted" role="status"> Copied.</span>}
           </p>
