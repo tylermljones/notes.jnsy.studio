@@ -288,7 +288,7 @@ export default function Home() {
           ← jnsy.studio
         </a>
         <h1>Creative journal</h1>
-        <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser and never leaves it.</p>
+        <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser. It only leaves if you turn on sync, and then only as a copy the server can&apos;t read.</p>
       </header>
 
       {joining && (
