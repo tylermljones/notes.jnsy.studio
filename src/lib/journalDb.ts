@@ -34,16 +34,16 @@ const journalFileRange = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/￿`
 export const saveJournal = (j: Journal) => guard(async () => void (await (await getDb()).put("journals", j)));
 
 /**
- * Save a journal that is new to this browser (just made or imported) at the top of Ungrouped.
+ * Save a journal that is new to this browser (just made or imported) at the top of a group, or of Ungrouped.
  * Any group or place it came with is dropped: those belong to whoever made the file.
  */
-export const saveNewJournal = (j: Journal) =>
+export const saveNewJournal = (j: Journal, groupId: string | null = null) =>
   guard(async () => {
     const d = await getDb();
     const tx = d.transaction("journals", "readwrite");
     let lowest: number | null = null;
-    for (const o of await tx.store.getAll()) if (!o.groupId && typeof o.order === "number" && (lowest === null || o.order < lowest)) lowest = o.order;
-    const saved: Journal = { ...j, groupId: null, order: lowest === null ? 0 : lowest - 1 };
+    for (const o of await tx.store.getAll()) if ((o.groupId ?? null) === groupId && typeof o.order === "number" && (lowest === null || o.order < lowest)) lowest = o.order;
+    const saved: Journal = { ...j, groupId, order: lowest === null ? 0 : lowest - 1 };
     await Promise.all([tx.store.put(saved), tx.done]);
     return saved;
   });

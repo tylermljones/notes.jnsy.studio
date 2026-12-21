@@ -10,7 +10,7 @@ Why: the list was one flat, newest-first list. As projects pile up it gets long,
 - A journal is in one group at most, or in none ("Ungrouped").
 - Drag and drop with `@dnd-kit/core` and `@dnd-kit/sortable`: move a journal between groups and Ungrouped, reorder groups, reorder journals inside a list. Works with mouse, touch and keyboard.
 - Hand-picked order replaces newest-first. Anything new (group, journal, import) goes to the top of its list.
-- A "Group" dropdown on each journal row as the non-drag way to move it.
+- A "Group" dropdown on each journal row as the non-drag way to move it, and a + on each group that makes a new journal straight into it.
 - Deleting a group never deletes its journals. They move to the top of Ungrouped.
 
 ## Non-goals

@@ -173,3 +173,19 @@ test("letting go over nothing puts a journal back where it was", async ({ page }
   await page.reload();
   await expect(names(page, "zone-ungrouped")).toHaveText(["stay"]);
 });
+
+test("the + on a group makes a new journal straight into it", async ({ page }) => {
+  await makeJournal(page, "already here");
+  await makeGroup(page, "Album");
+  await page.getByRole("button", { name: "New journal in Album" }).click();
+  await expect(page.getByText("It will go in the group “Album”.")).toBeVisible();
+  await page.getByLabel("Journal name").fill("track one");
+  await page.getByRole("button", { name: "Create journal" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
+  await page.goto("/");
+  await expect(names(page, "zone-group")).toHaveText(["track one"]);
+  await expect(names(page, "zone-ungrouped")).toHaveText(["already here"]);
+
+  // The plain New journal button still goes to Ungrouped, and comes first in the row.
+  await expect(page.locator(".journals-head .row button")).toHaveText(["Import", "New journal", "New group"]);
+});

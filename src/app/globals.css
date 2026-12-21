@@ -231,6 +231,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .group { display: flex; flex-direction: column; gap: 10px; }
 .group.dragging, .journal-items li.dragging { opacity: .4; }
 .group-head { display: flex; align-items: flex-start; gap: 12px; }
+.add-journal { font-size: 18px; line-height: 1; padding: 0 4px; }
 .group-title { flex: 1; min-width: 0; }
 .group-title h3, .group.ungrouped > h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .group-title p { margin: 2px 0 0; }

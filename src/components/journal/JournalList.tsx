@@ -43,6 +43,8 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   const [groupNote, setGroupNote] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** The group a new journal will go into, from the + on a group. Null means Ungrouped. */
+  const [createIn, setCreateIn] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<JournalType>("music");
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
   const create = async () => {
     try {
       const j = newJournal(name.trim() || "Untitled", type);
-      await saveNewJournal(j);
+      await saveNewJournal(j, createIn);
       onOpen(j.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't make the journal.");
@@ -249,14 +251,21 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
           <button type="button" className="link" disabled={importing !== null} onClick={() => importRef.current?.click()}>
             {importing !== null ? "Importing…" : "Import"}
           </button>
+          {!creating && (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setCreateIn(null);
+                setCreating(true);
+              }}
+            >
+              New journal
+            </button>
+          )}
           {!creatingGroup && (
             <button type="button" className="btn" onClick={() => setCreatingGroup(true)}>
               New group
-            </button>
-          )}
-          {!creating && (
-            <button type="button" className="btn primary" onClick={() => setCreating(true)}>
-              New journal
             </button>
           )}
         </span>
@@ -326,6 +335,7 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
             <span className="field-label">Journal name</span>
             <input autoFocus value={name} placeholder="What is it called?" onChange={(e) => setName(e.target.value)} />
           </label>
+          {createIn && groupById.get(createIn) && <p className="muted">It will go in the group “{groupById.get(createIn)!.name}”.</p>}
           <fieldset className="type-picker">
             <legend>What are we working on today?</legend>
             <div className="type-cards">
@@ -374,6 +384,10 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
                   }}
                   onCancel={() => setEditing(null)}
                   onDelete={() => void removeGroup(g)}
+                  onAdd={() => {
+                    setCreateIn(gid);
+                    setCreating(true);
+                  }}
                 >
                   <Zone container={gid} ids={layout.lists[gid]}>
                     {layout.lists[gid].map((id) => byId.get(id) && row(byId.get(id)!))}
@@ -436,6 +450,7 @@ function GroupSection({
   onSave,
   onCancel,
   onDelete,
+  onAdd,
   children,
 }: {
   group: Group;
@@ -444,6 +459,7 @@ function GroupSection({
   onSave: (name: string, description: string) => void | Promise<void>;
   onCancel: () => void;
   onDelete: () => void;
+  onAdd: () => void;
   children: React.ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `g:${group.id}`, data: { kind: "group" } });
@@ -493,6 +509,9 @@ function GroupSection({
             <h3>{group.name}</h3>
             {group.description && <p className="muted">{group.description}</p>}
           </div>
+          <button type="button" className="link add-journal" onClick={onAdd} aria-label={`New journal in ${group.name}`} title="New journal in this group">
+            +
+          </button>
           <button type="button" className="link" onClick={onEdit} aria-label={`Edit the group ${group.name}`}>
             Edit
           </button>
