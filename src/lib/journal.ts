@@ -64,6 +64,10 @@ export type Journal = {
   /** Screenshots, screen recordings and links showing the finished thing. Older journals don't have it. */
   releaseItems?: TasteItem[];
   reflection: string;
+  /** The project group it sits in on the start screen. Missing or null means Ungrouped. */
+  groupId?: string | null;
+  /** Hand-picked place in its list on the start screen, lowest first. Older journals don't have it. */
+  order?: number;
 };
 
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;

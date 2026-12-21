@@ -1,7 +1,16 @@
 import { deleteProject, getDb } from "./db.ts";
 import { fileKey, type Journal, type JournalType, type StageId } from "./journal.ts";
 
-export type JournalSummary = { id: string; name: string; type: JournalType; updatedAt: number; lastStage: StageId; size: number };
+export type JournalSummary = {
+  id: string;
+  name: string;
+  type: JournalType;
+  updatedAt: number;
+  lastStage: StageId;
+  size: number;
+  groupId: string | null;
+  order: number | null;
+};
 
 /** The browser has no room left for what we tried to save. */
 export class StorageFullError extends Error {
@@ -23,6 +32,21 @@ async function guard<T>(work: () => Promise<T>): Promise<T> {
 const journalFileRange = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/￿`);
 
 export const saveJournal = (j: Journal) => guard(async () => void (await (await getDb()).put("journals", j)));
+
+/**
+ * Save a journal that is new to this browser (just made or imported) at the top of Ungrouped.
+ * Any group or place it came with is dropped: those belong to whoever made the file.
+ */
+export const saveNewJournal = (j: Journal) =>
+  guard(async () => {
+    const d = await getDb();
+    const tx = d.transaction("journals", "readwrite");
+    let lowest: number | null = null;
+    for (const o of await tx.store.getAll()) if (!o.groupId && typeof o.order === "number" && (lowest === null || o.order < lowest)) lowest = o.order;
+    const saved: Journal = { ...j, groupId: null, order: lowest === null ? 0 : lowest - 1 };
+    await Promise.all([tx.store.put(saved), tx.done]);
+    return saved;
+  });
 
 export async function loadJournal(id: string): Promise<Journal | null> {
   return (await (await getDb()).get("journals", id)) ?? null;
@@ -47,12 +71,16 @@ export async function listJournals(): Promise<JournalSummary[]> {
     ac = await ac.continue();
   }
   await tx.done;
-  return all.reverse().map((j) => ({
+  // Hand-picked order first. Journals without one (not yet sorted into the start screen) go after, newest first.
+  const byOrder = [...all].reverse().sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || 0);
+  return byOrder.map((j) => ({
     id: j.id,
     name: j.name,
     type: j.type,
     updatedAt: j.updatedAt,
     lastStage: j.lastStage,
+    groupId: j.groupId ?? null,
+    order: typeof j.order === "number" ? j.order : null,
     size: (files.get(j.id) ?? 0) + (j.draft?.sessionId ? (audio.get(j.draft.sessionId) ?? 0) : 0),
   }));
 }

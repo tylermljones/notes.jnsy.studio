@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDB } from "idb";
-import { DB_NAME, deleteProject, listProjects, loadProject, saveProject, type Project } from "../src/lib/db.ts";
+import { DB_NAME, DB_VERSION, deleteProject, listProjects, loadProject, saveProject, type Project } from "../src/lib/db.ts";
 
 const fakeAnalysis = (duration: number, channels: number) => ({
   version: 1 as const,
@@ -76,7 +76,7 @@ test("v1 projects migrate to one-stem v2 projects, notes and audio intact", asyn
   assert.ok(blob);
   assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), audioBytes);
   const raw = await openDB(DB_NAME);
-  assert.equal(raw.version, 3);
+  assert.equal(raw.version, DB_VERSION);
   assert.equal(await raw.get("audio", "p1"), undefined);
   assert.ok(await raw.get("audio", `p1/${stem.id}`));
   raw.close();
