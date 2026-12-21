@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { newSyncKey } from "@/lib/live";
+import { qrFor } from "@/lib/qrCode";
 import { onSyncStateChange } from "@/lib/libraryEvents";
 import { startLibrarySync, stopLibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
 import { getSyncState } from "@/lib/syncState";
@@ -53,9 +54,10 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
     };
   }, []);
 
-  if (key === undefined) return null;
-
   const link = key ? syncLinkFor(key, location) : "";
+  const qr = useMemo(() => (link ? qrFor(link) : null), [link]);
+
+  if (key === undefined) return null;
 
   const copy = async () => {
     setCopied(false);
@@ -142,6 +144,16 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
           </p>
           {/* Always visible after setup so the link can be read or typed into another device. */}
           <input className="share-link" readOnly value={link} aria-label="Private sync link" onFocus={(e) => e.currentTarget.select()} />
+          {qr && (
+            <figure className="sync-qr">
+              {/* Fixed black on white, whatever the theme: cameras need the contrast. */}
+              <svg viewBox={`0 0 ${qr.viewSize} ${qr.viewSize}`} role="img" aria-label="Sync link QR code" data-testid="sync-qr" shapeRendering="crispEdges">
+                <rect width={qr.viewSize} height={qr.viewSize} fill="#fff" />
+                <path d={qr.path} fill="#000" />
+              </svg>
+              <figcaption className="muted">Scan with your phone&apos;s camera to join. It holds the same private link, so keep it to yourself.</figcaption>
+            </figure>
+          )}
           {copyFailed && <p className="muted">Couldn't copy automatically. Select the link above and copy it by hand.</p>}
         </>
       )}

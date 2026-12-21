@@ -33,6 +33,7 @@ test("turn sync on in the menu, join from the link on a second device, then stop
   await expect(a.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
   const link = await a.getByLabel("Private sync link").inputValue();
   expect(link).toContain("#sync=");
+  await expect(a.getByTestId("sync-qr")).toBeVisible();
 
   // Opening the link only asks. Nothing is joined until the person agrees.
   await b.goto(link);
@@ -54,6 +55,7 @@ test("turn sync on in the menu, join from the link on a second device, then stop
   a.once("dialog", (d) => void d.accept());
   await a.getByRole("button", { name: "Stop sync" }).click();
   await expect(a.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+  await expect(a.getByTestId("sync-qr")).toHaveCount(0);
   await expect(b.getByText(/Sync was stopped/)).toBeVisible({ timeout: 15_000 });
   // Journals stay on both devices.
   await expect(a.locator(".journal-open").first()).toContainText("Menu journal");

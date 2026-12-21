@@ -40,7 +40,7 @@ The base is the copy both sides last agreed on, saved with the sync state. This 
 - **One room for the whole library.** A new journal made on the phone needs no setup. The cost is that one blob has the cap; if a quick measure shows real libraries are near it, splitting into several rooms from one key is the fallback.
 - **Own route and key type, not stretching the audio one.** It keeps the audio live links untouched (their tests and the plugin's test vectors stay valid) and lets journals have different limits.
 - **Polling, not push.** Already works, costs little, and an unchanged room is a tiny "not modified" reply.
-- **No QR code in the first cut.** It likely needs a new dependency. Copy link is enough to start, and QR is a later, separate decision.
+- **QR code from `qrcode-generator`.** The one new dependency: tiny, nothing else pulled in. `src/lib/qrCode.ts` turns the link into SVG path data and `SyncMenu` draws it, so there are no images, scripts or CSP changes. It works offline. It is always black on white, whatever the theme, because cameras need the contrast.
 
 ## Milestone 7: installable, opens offline
 
@@ -84,6 +84,7 @@ A "service worker" is a small script the browser runs between the page and the n
 
 ## Decision log
 
+- 2026-12-22: Added a QR code for the sync link using `qrcode-generator`. Why: scanning is much easier than moving a long link to a phone, and the library is tiny, has no dependencies and draws plain SVG. Picked over the bigger `qrcode` package and over hand-writing an encoder (more risk of codes that won't scan).
 - 2026-12-21: Pictures will sync later as shrunk, encrypted copies in file storage (Milestone 6). Audio and video stay on their own device. Why: pictures are most of what's worth seeing on a phone, and small enough to be cheap. First version stays text only so it ships sooner.
 - 2026-12-21: Encrypted blob in existing Redis rather than a readable database. Safer (no login to get wrong, a leak shows nothing) and easier (the encryption already exists).
 - 2026-12-21: Journal rooms never expire and have a bigger size cap. Journals shouldn't vanish after a quiet quarter.

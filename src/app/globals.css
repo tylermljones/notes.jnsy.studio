@@ -184,6 +184,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .share-row .btn { padding: 4px 12px; }
 .share-row .btn:disabled { opacity: .45; cursor: default; }
 .share-num { width: 64px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 2px; padding: 2px 6px; }
+.sync-qr { margin: 8px 0 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sync-qr svg { width: 176px; height: 176px; flex: none; border-radius: 2px; }
+.sync-qr figcaption { font-size: 12px; max-width: 28ch; }
 .share-link { width: 100%; background: var(--bg); border: 1px solid var(--rule); border-radius: 2px; padding: 4px 6px; font-size: 11px; color: var(--text-2); }
 .share-status { border-left: 2px solid var(--accent); padding-left: 8px; }
 .notes-pending { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule-strong); border-left: 2px solid var(--accent); background: var(--panel); }
