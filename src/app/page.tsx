@@ -302,9 +302,9 @@ export default function Home() {
         />
       )}
 
-      <SyncMenu status={syncStatus} />
-
       <JournalList getEngine={engine} onOpen={(id) => setView({ kind: "journal", id })} />
+
+      <SyncMenu status={syncStatus} />
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
 
