@@ -145,3 +145,28 @@ test("export skips items that are files, not links", () => {
   j.taste.push({ id: "1", kind: "image", title: "photo.png", note: "", createdAt: 1 });
   assert.doesNotMatch(journalToMarkdown(j), /photo\.png/);
 });
+
+import { newLayer, newSketch } from "../src/lib/journal.ts";
+
+const sketched = (...sketches: ReturnType<typeof newSketch>[]) => ({ ...newJournal("Song", "music", 1), sketches });
+
+test("a voice sketch is written as an asset-style line", () => {
+  const k = { ...newSketch("chorus idea", 1), layers: [newLayer("hum bass", 1), newLayer("melody", 1)] };
+  assert.match(journalToMarkdown(sketched(k)), /^## Asset creation\n- Voice sketch chorus idea \(90 BPM, 4 bars\): hum bass, melody$/m);
+});
+
+test("a sketch with the click off says no click, and with no layers has no colon part", () => {
+  const k = { ...newSketch("free", 1), bpm: 100, click: false };
+  assert.match(journalToMarkdown(sketched(k)), /^- Voice sketch free \(100 BPM, no click\)$/m);
+});
+
+test("sketches come after the assets and read back as plain assets without problems", () => {
+  const k = { ...newSketch("chorus idea", 1), layers: [newLayer("hum bass", 1)] };
+  const j = { ...sketched(k), assets: [{ id: "a", name: "Kick", kind: "audio", why: "punch", hasFile: false, createdAt: 1 }] };
+  const md = journalToMarkdown(j);
+  assert.ok(md.indexOf("- Kick") < md.indexOf("- Voice sketch"));
+  const { journal, problems } = parseJournalMarkdown(md);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(journal.assets.map((a) => a.name), ["Kick", "Voice sketch chorus idea"]);
+  assert.equal(journal.sketches, undefined, "audio and settings stay in the app");
+});

@@ -30,10 +30,17 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 6. **Same-text edits keep both.** If both devices change the same text field before syncing, the later one wins in place and the other is saved in a clearly marked "Other version" block under it. No silent overwrites.
 7. **Deletes are safe.** A journal deleted on one device and edited on the other comes back (same rule as audio notes today).
 
+## Voice sketches (Milestone 8)
+
+In scope: music journals get "Voice sketches" in Asset creation. Hum or sing a part, loop it, and layer more parts on top while hearing the earlier ones. A journal can hold several sketches, and every take is its own layer. The microphone is used only while recording, it works offline, and the sketch can be turned into the draft with "Use as draft". The full intent, goals and anti-goals are in [the voice sketches design](superpowers/specs/2026-12-22-voice-sketches-design.md). How it is built is in [design.md](design.md).
+
+Sketch names, settings and layer names sync like other journal text. The layer audio stays on the device that recorded it, like other files.
+
 ## Out of scope
 
 - Accounts, sign-in, or sharing a journal with other people.
-- Syncing audio, video or PDFs, and (until Milestone 6) pictures.
+- Syncing audio, video or PDFs, and (until Milestone 6) pictures. That includes voice sketch audio.
+- Exporting voice sketch stems or MIDI to a DAW, and editing inside a layer (trimming, fades, effects, pitch correction).
 - Syncing into the jnsy.studio `learning-journal.md` or blog posts. That's a separate project.
 - Notifications, search, or editing history.
 

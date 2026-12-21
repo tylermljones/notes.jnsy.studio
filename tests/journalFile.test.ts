@@ -43,3 +43,15 @@ test("files that aren't a journal backup are refused with a plain message", asyn
   future.write('"version":2', at);
   await assert.rejects(readJournalFile(new Blob([future])), /newer/);
 });
+
+import { newLayer, newSketch, sketchSlot } from "../src/lib/journal.ts";
+
+test("sketches and their layer audio slots travel in the file", async () => {
+  const k = { ...newSketch("idea", 1), layers: [newLayer("bass", 1), newLayer("lead", 1)] };
+  const j = { ...newJournal("Song", "music", 5), sketches: [k] };
+  const files = new Map(k.layers.map((l, i) => [sketchSlot(k.id, l.id), new Blob([new Uint8Array([i, 9, 9])], { type: "audio/wav" })]));
+  const back = await readJournalFile(packJournal(j, files, null));
+  assert.deepEqual(back.journal.sketches, [k]);
+  assert.deepEqual([...back.entries.keys()].sort(), k.layers.map((l) => sketchSlot(k.id, l.id)).sort());
+  assert.deepEqual(await bytes(back.entries.get(sketchSlot(k.id, k.layers[1].id))!), new Uint8Array([1, 9, 9]));
+});

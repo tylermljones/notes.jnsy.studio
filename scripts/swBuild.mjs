@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-// Always cached, whatever the build produced.
-const FIXED = ["/", "/manifest.webmanifest", "/icon.svg"];
+// Always cached, whatever the build produced. The recorder worklet is a hand-written file in public/,
+// not part of the Next build, so it has to be listed here or recording fails offline.
+const FIXED = ["/", "/manifest.webmanifest", "/icon.svg", "/sketch-recorder.worklet.js"];
 
 export function buildServiceWorker({ template, buildId, files }) {
   const sorted = [...files].sort();

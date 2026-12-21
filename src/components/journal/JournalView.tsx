@@ -34,7 +34,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
   const sections: Record<StageId, ReactNode> = {
     brief: <BriefStage journal={journal} update={update} />,
     taste: <TasteStage journal={journal} update={update} />,
-    assets: <AssetsStage journal={journal} update={update} />,
+    assets: <AssetsStage journal={journal} update={update} engine={engine} />,
     draft: <DraftStage journal={journal} update={update} engine={engine} />,
     audit: <AuditStage journal={journal} update={update} engine={engine} session={session} />,
     tighten: <TightenStage journal={journal} update={update} />,
