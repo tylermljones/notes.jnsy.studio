@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
+import { SyncMenu } from "@/components/SyncMenu";
 import { JournalList } from "@/components/journal/JournalList";
 import { useLibrarySync } from "@/components/journal/useLibrarySync";
 import { JournalView } from "@/components/journal/JournalView";
@@ -12,7 +13,10 @@ import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
 import { importStems, type ImportProgress } from "@/lib/importStems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
-import { LiveDecryptError, liveKeyFrom, liveKeys, syncSession } from "@/lib/live";
+import { LiveDecryptError, liveKeyFrom, liveKeys, syncKeyFrom, syncSession } from "@/lib/live";
+import { startLibrarySync } from "@/lib/librarySync";
+import { getSyncState } from "@/lib/syncState";
+import { joinKind } from "@/lib/syncLink";
 import { fetchLive, LiveEndedError } from "@/lib/liveSync";
 import { formatBytes } from "@/lib/format";
 import { openAudioSession } from "@/lib/session";
@@ -28,8 +32,10 @@ type View =
   | { kind: "journal"; id: string };
 
 export default function Home() {
-  // Keeps journals in step across devices when sync is on. No screen yet; the status is for a later menu.
-  useLibrarySync();
+  // Keeps journals in step across devices when sync is on. The status feeds the sync menu.
+  const syncStatus = useLibrarySync();
+  // A sync link waiting for the person to confirm. Nothing is fetched or written until they do.
+  const [joining, setJoining] = useState<{ key: string; replaces: boolean } | null>(null);
   const engineRef = useRef<Engine | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [view, setView] = useState<View>({ kind: "library" });
@@ -97,6 +103,37 @@ export default function Home() {
     return () => window.removeEventListener("hashchange", read);
     // setPending only touches a ref and state setters, so this runs once.
   }, []);
+
+  // Open a sync link, now and whenever the address changes to one. Only asks; never joins by itself.
+  useEffect(() => {
+    let cancelled = false;
+    const clearHash = () => history.replaceState(null, "", location.pathname + location.search);
+    const read = async () => {
+      const key = syncKeyFrom(location.hash);
+      if (!key) return;
+      const have = (await getSyncState().catch(() => null))?.key;
+      if (cancelled) return;
+      if (joinKind(have, key) === "same") return clearHash();
+      setJoining({ key, replaces: joinKind(have, key) === "replace" });
+    };
+    void read();
+    window.addEventListener("hashchange", read);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("hashchange", read);
+    };
+  }, []);
+
+  const joinSync = async (key: string) => {
+    try {
+      await startLibrarySync(key);
+      setError(null);
+      setJoining(null);
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch {
+      setError("Couldn't turn sync on in this browser.");
+    }
+  };
 
   const readNotesFile = async (f: File) => {
     try {
@@ -254,6 +291,19 @@ export default function Home() {
         <p className="muted">Take an idea from brief to release, one page per project. Everything is saved in this browser and never leaves it.</p>
       </header>
 
+      {joining && (
+        <JoinSync
+          replaces={joining.replaces}
+          onJoin={() => void joinSync(joining.key)}
+          onCancel={() => {
+            setJoining(null);
+            history.replaceState(null, "", location.pathname + location.search);
+          }}
+        />
+      )}
+
+      <SyncMenu status={syncStatus} />
+
       <JournalList getEngine={engine} onOpen={(id) => setView({ kind: "journal", id })} />
 
       {pending && !busy && <PendingNotes pending={pending} projects={projects ?? []} onOpen={(id) => void openProject(id)} onDismiss={() => setPending(null)} />}
@@ -325,6 +375,32 @@ export default function Home() {
         </section>
       )}
     </main>
+  );
+}
+
+function JoinSync({ replaces, onJoin, onCancel }: { replaces: boolean; onJoin: () => void; onCancel: () => void }) {
+  return (
+    <section className="notes-pending" aria-label="Join journal sync">
+      <p>
+        <strong>Join journal sync?</strong>
+      </p>
+      <p>
+        The journals from the other device will appear here. Anything already on this device will be merged in and sent to the other device. Nothing is deleted.
+      </p>
+      {replaces && (
+        <p className="error" style={{ margin: 0 }}>
+          This device already syncs with a different link. Joining replaces it. The old shared copy is not deleted, so devices still using it carry on.
+        </p>
+      )}
+      <p>
+        <button type="button" className="btn primary" onClick={onJoin}>
+          Join sync
+        </button>{" "}
+        <button type="button" className="btn" onClick={onCancel}>
+          Not now
+        </button>
+      </p>
+    </section>
   );
 }
 
