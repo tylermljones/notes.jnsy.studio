@@ -96,3 +96,57 @@ test("clickSchedule: a short count-in still counts bars back from the loop start
 test("clickSchedule: click off gives no beats", () => {
   assert.deepEqual(clickSchedule({ bpm: 90, bars: 2, loopStart: 5, countInBeats: 4, click: false }), []);
 });
+
+// ---- Layers don't drift: the same sound at the same loop phase must land on the same sample ----
+
+/** A made-up mic: what a singer does is a pattern at fixed offsets from the loop start (plus the latency delay). */
+function fakeMic(p: { loopStartFrame: number; shift: number; loopFrames: number; sounds: [number, number][]; blockSizes: number[]; totalFrames: number; firstFrame: number }) {
+  const stream = new Float32Array(p.totalFrames); // indexed from firstFrame
+  for (const [phase, v] of p.sounds) stream[p.loopStartFrame + p.shift + phase - p.firstFrame] = v;
+  const blocks: { frame: number; samples: Float32Array }[] = [];
+  for (let at = 0, i = 0; at < p.totalFrames; i++) {
+    const n = Math.min(p.blockSizes[i % p.blockSizes.length], p.totalFrames - at);
+    blocks.push({ frame: p.firstFrame + at, samples: stream.slice(at, at + n) });
+    at += n;
+  }
+  return blocks;
+}
+
+test("two takes at different loop start frames cut identical layers when the sound is at the same loop phase", () => {
+  const sampleRate = 48000;
+  const loopFrames = 4800;
+  const latency = { outputLatency: 0.012, inputLatency: 0.007 };
+  const shift = Math.round((latency.outputLatency + latency.inputLatency) * sampleRate);
+  const sounds: [number, number][] = [[0, 0.5], [1, 0.25], [123, 1], [2400, -0.75], [4799, 0.125]];
+  const cut = (loopStartFrame: number, blockSizes: number[]) => {
+    const firstFrame = Math.max(0, loopStartFrame - 700); // the mic was open a little before the loop began
+    const blocks = fakeMic({ loopStartFrame, shift, loopFrames, sounds, blockSizes, totalFrames: loopFrames + shift + 2000 + (loopStartFrame - firstFrame), firstFrame });
+    return cutWindow(blocks, captureWindow({ loopStartFrame, sampleRate, loopFrames, ...latency }));
+  };
+  const a = cut(1000, [128]);
+  const b = cut(53777, [128]);
+  const c = cut(2_000_003, [441, 512, 7]); // odd block sizes, so block edges fall in different places
+  assert.equal(a.length, loopFrames);
+  for (const [phase, v] of sounds) assert.equal(a[phase], v);
+  assert.deepEqual(Array.from(b), Array.from(a));
+  assert.deepEqual(Array.from(c), Array.from(a));
+});
+
+test("cutting a gap-free stream gives the same samples wherever it is split into blocks", () => {
+  const stream = Float32Array.from({ length: 3000 }, (_, i) => Math.sin(i / 7));
+  const split = (sizes: number[]) => {
+    const blocks: { frame: number; samples: Float32Array }[] = [];
+    for (let at = 0, i = 0; at < stream.length; i++) {
+      const n = Math.min(sizes[i % sizes.length], stream.length - at);
+      blocks.push({ frame: 500 + at, samples: stream.slice(at, at + n) });
+      at += n;
+    }
+    return blocks;
+  };
+  const w = { startFrame: 1234, endFrame: 3210 };
+  const whole = cutWindow(split([3000]), w);
+  assert.deepEqual(Array.from(whole), Array.from(stream.subarray(w.startFrame - 500, w.endFrame - 500)));
+  for (const sizes of [[128], [1], [441, 512], [999, 3, 1500]]) {
+    assert.deepEqual(Array.from(cutWindow(split(sizes), w)), Array.from(whole));
+  }
+});
