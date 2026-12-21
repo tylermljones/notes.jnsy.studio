@@ -82,10 +82,10 @@ It reuses the live link design above with its own key type (a sync key can't ope
 
 Music journals can hold voice sketches in Asset creation, for getting a song idea down before opening a DAW.
 
-1. Press "Add voice sketch", pick a tempo and bar count (or turn the click off), and put headphones on. Without them the earlier layers bleed into the new one.
-2. Press "Record layer" and allow the microphone when your browser asks. After a one-bar count-in it records one pass of the loop while playing the layers you already have. Each take is a new layer.
-3. Each layer has a name, volume, mute, solo, a nudge in milliseconds if it sounds early or late, and delete.
-4. "Use as draft" mixes the layers you can hear into the Assemble draft slot, so the audit tools work on it.
+1. Press "Add voice sketch", name it for the section of the song (Verse, Chorus), pick a tempo and bar count, and put headphones on. Without them the earlier layers bleed into the new one. The loop is always bars x 4 beats at your tempo, and it locks once you record the first layer.
+2. Press "Record layer" and allow the microphone when your browser asks. After a one-bar count-in it records one pass of the loop while playing the layers you already have. Each take is a new layer. The click can be switched on or off at any time.
+3. Each layer has a name, volume, mute, solo and delete. Each card has a notes box.
+4. Use one card per section. A new card starts at the previous card's tempo, and Up and Down reorder the cards.
 
 The microphone is on only while recording. It works offline once the app is cached. Layer audio does not sync between devices yet: the other device shows the layers with "File is on your other device". How it is built is in [docs/design.md](docs/design.md).
 
@@ -151,7 +151,7 @@ src/
   app/api/live/[room]/     The live link API route
   lib/sketchPlayer.ts      Voice sketch playback and recording on its own Engine
   lib/sketchRecorder.ts    Opens the microphone and collects its samples (worklet in public/sketch-recorder.worklet.js)
-  lib/sketchTiming.ts      Pure: loop length, capture window, nudge rotation, click schedule
+  lib/sketchTiming.ts      Pure: loop length, capture window, click schedule
   lib/sketchCard.ts        Pure: layer names, locking, add and remove layers, the draft mix
   lib/wav.ts               Pure: mono WAV encode and decode, layer mixing
   components/journal/VoiceSketch.tsx  The Voice sketch card

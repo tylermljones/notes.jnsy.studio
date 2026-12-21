@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatTimes, captureWindow, clickSchedule, cutWindow, loopSeconds, nudgeFrames, rotateSamples } from "../src/lib/sketchTiming.ts";
+import { beatTimes, captureWindow, clickSchedule, cutWindow, loopSeconds } from "../src/lib/sketchTiming.ts";
 
-test("loopSeconds uses bars and bpm when the click is on", () => {
-  assert.equal(loopSeconds({ bpm: 120, bars: 2, click: true }), 4);
-  assert.equal(loopSeconds({ bpm: 60, bars: 1, click: true, loopSeconds: 99 }), 4);
+test("loopSeconds is bars x 4 beats at the BPM, whatever the click does", () => {
+  assert.equal(loopSeconds({ bpm: 120, bars: 2 }), 4);
+  assert.equal(loopSeconds({ bpm: 60, bars: 1 }), 4);
+  assert.equal(loopSeconds({ bpm: 240, bars: 1 }), 1);
 });
 
-test("loopSeconds uses the stored length when the click is off, or 0 if unset", () => {
-  assert.equal(loopSeconds({ bpm: 120, bars: 2, click: false, loopSeconds: 7.5 }), 7.5);
-  assert.equal(loopSeconds({ bpm: 120, bars: 2, click: false }), 0);
+test("loopSeconds still honours a legacy stored length", () => {
+  assert.equal(loopSeconds({ bpm: 120, bars: 2, loopSeconds: 7.5 }), 7.5);
 });
 
 test("captureWindow adds output and input latency to the start", () => {
@@ -49,28 +49,6 @@ test("cutWindow: capture ending early is padded; empty list is all silence", () 
 test("cutWindow ignores blocks wholly outside the window", () => {
   const out = cutWindow([block(0, 7, 7), block(20, 7, 7)], win);
   assert.deepEqual(Array.from(out), [0, 0, 0, 0, 0, 0]);
-});
-
-test("nudgeFrames rounds and allows negatives", () => {
-  assert.equal(nudgeFrames(10, 48000), 480);
-  assert.equal(nudgeFrames(-10, 48000), -480);
-  assert.equal(nudgeFrames(0.01, 44100), 0);
-  assert.equal(nudgeFrames(1.5, 44100), 66);
-});
-
-test("rotateSamples delays for positive shifts and advances for negative", () => {
-  const x = Float32Array.of(1, 2, 3, 4);
-  assert.deepEqual(Array.from(rotateSamples(x, 1)), [4, 1, 2, 3]);
-  assert.deepEqual(Array.from(rotateSamples(x, -1)), [2, 3, 4, 1]);
-  assert.deepEqual(Array.from(rotateSamples(x, 0)), [1, 2, 3, 4]);
-});
-
-test("rotateSamples wraps big shifts, returns a new array, handles empty", () => {
-  const x = Float32Array.of(1, 2, 3, 4);
-  assert.deepEqual(Array.from(rotateSamples(x, 5)), [4, 1, 2, 3]);
-  assert.deepEqual(Array.from(rotateSamples(x, -9)), [2, 3, 4, 1]);
-  assert.notEqual(rotateSamples(x, 0), x);
-  assert.equal(rotateSamples(new Float32Array(0), 3).length, 0);
 });
 
 test("beatTimes gives bars*4 evenly spaced times from the start", () => {

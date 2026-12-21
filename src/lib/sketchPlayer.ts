@@ -1,15 +1,15 @@
 import { Engine } from "./engine.ts";
 import { openRecorder, type Block, type Recorder } from "./sketchRecorder.ts";
-import { captureWindow, clickSchedule, cutWindow, loopSeconds, nudgeFrames, rotateSamples } from "./sketchTiming.ts";
+import { captureWindow, clickSchedule, cutWindow, loopSeconds } from "./sketchTiming.ts";
 import type { Sketch } from "./journal.ts";
 
 export type PlayerState = "idle" | "countIn" | "recording";
 
 export type TakeResult = {
-  /** Mono samples at `sampleRate`. For recordPass this is exactly one loop long (short takes are padded with silence). */
+  /** Mono samples at `sampleRate`, exactly one loop long (short takes are padded with silence). */
   samples: Float32Array;
   sampleRate: number;
-  /** Length of `samples` in seconds. For recordFree this is the new loop length. */
+  /** Length of `samples` in seconds. */
   seconds: number;
   /** False when the take was ended early (cancel(), or the mic stopped by itself). */
   complete: boolean;
@@ -58,7 +58,7 @@ export class SketchPlayer {
 
   /**
    * Load a sketch's layers for playback. Replaces what was loaded and stops playback, so call it when
-   * layers are added, removed or nudged (volume, mute and solo change live through setLayerState).
+   * layers are added or removed (volume, mute and solo change live through setLayerState).
    * Layers without a buffer in the map (their audio is on another device) are skipped.
    * Each buffer is forced to exactly one loop long: padded with silence if short, cut if long.
    */
@@ -68,8 +68,7 @@ export class SketchPlayer {
     const lanes = frames > 0 ? sketch.layers.filter((l) => layerBuffers.has(l.id)) : [];
     this.engine.load(
       lanes.map((l) => {
-        // Rotating (not trimming) keeps the layer a whole loop, so a nudge never changes the length.
-        const data = rotateSamples(fit(layerBuffers.get(l.id)!, frames), nudgeFrames(l.nudgeMs, sampleRate));
+        const data = fit(layerBuffers.get(l.id)!, frames);
         const buffer = this.ctx.createBuffer(1, frames, sampleRate);
         buffer.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
         return { id: l.id, buffer, volumeDb: l.volumeDb, muted: l.muted, soloed: l.soloed };
@@ -109,13 +108,12 @@ export class SketchPlayer {
    *    audible only if `sketch.click`; with click off the same wait is silent (draw it from `loopStart`).
    *  - Click off and already playing: wait for the loop's next start, then record that pass.
    *
-   * Needs a known loop length: for a first take with click off, use recordFree. Rejects with MicError
-   * if the mic can't be opened. Resolves after exactly one pass, or earlier (complete: false) on cancel().
+   * Rejects with MicError if the mic can't be opened. Resolves after exactly one pass, or earlier
+   * (complete: false) on cancel().
    */
   async recordPass(opts: { sketch: Sketch; countInBeats: number }): Promise<TakeResult> {
     const { sketch, countInBeats } = opts;
     const seconds = loopSeconds(sketch);
-    if (!(seconds > 0)) throw new Error("This sketch has no loop length yet. Use recordFree for the first layer.");
     this.assertIdle();
     let rec: Recorder;
     try {
@@ -193,59 +191,6 @@ export class SketchPlayer {
         if (now >= windowNow().endFrame / sr + 0.05) finish(true);
       }, 10);
     });
-  }
-
-  /**
-   * Record the first layer of a click-off sketch: from this call until finish() (or cancel()). The press
-   * to press time becomes the loop length, so resolve value `seconds` is what to store as `loopSeconds`.
-   *
-   * We drop the same start latency (output + input) as recordPass does, even though nothing is playing
-   * back here. Later layers are recorded over this loop with that shift applied, so shifting this
-   * one the same way keeps every layer in the same phase, instead of this one sitting a few ms early.
-   */
-  async recordFree(): Promise<TakeResult> {
-    this.assertIdle();
-    let rec: Recorder;
-    try {
-      rec = await openRecorder(this.ctx);
-    } catch (e) {
-      this.busy = false;
-      throw e;
-    }
-    const ctx = this.ctx;
-    const sr = ctx.sampleRate;
-    this.stopPlayback();
-    const startedAt = ctx.currentTime;
-    this.loopStart = startedAt;
-    this.loopStartFrame = Math.round(startedAt * sr);
-    this.setState("recording");
-    return new Promise<TakeResult>((resolve) => {
-      let finished = false;
-      const finish = (ok: boolean) => {
-        if (finished) return;
-        finished = true;
-        this.end = null;
-        const endAt = ctx.currentTime;
-        const shift = Math.round(((ctx.outputLatency ?? ctx.baseLatency ?? 0) + rec.inputLatency) * sr);
-        const win = { startFrame: this.loopStartFrame + shift, endFrame: Math.round(endAt * sr) + shift };
-        // The mic's clock runs `shift` frames behind, so wait for it to reach the end of the window.
-        const wait = Math.max(0, (win.endFrame / sr + 0.05 - ctx.currentTime) * 1000);
-        setTimeout(() => {
-          void rec.stop().then((blocks) => {
-            this.setState("idle");
-            const samples = cutWindow(blocks, win);
-            resolve({ samples, sampleRate: sr, seconds: samples.length / sr, complete: ok, captured: true });
-          });
-        }, wait);
-      };
-      this.end = finish;
-      rec.onTrackEnded(() => finish(false));
-    });
-  }
-
-  /** End a recordFree take: the take is complete, and its length is the new loop length. */
-  finish() {
-    this.end?.(true);
   }
 
   /** End the current take now. It resolves with what was captured so far (padded to loop length for recordPass), complete: false. */

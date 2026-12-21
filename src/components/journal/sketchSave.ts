@@ -18,7 +18,7 @@ export async function saveTake(p: { journalId: string; sketchId: string; take: T
   const { journalId, sketchId, take, update } = p;
   // Stopped during the count-in: nothing was sung, and that is not an error.
   if (!take.captured) return null;
-  // A press-and-release with no sound isn't worth a layer (and a click-off loop of 0 seconds is unusable).
+  // A press-and-release with no sound isn't worth a layer.
   if (take.samples.length < Math.round(take.sampleRate * 0.1)) return "That take was too short to keep.";
   const layer = newLayer("");
   const slot = sketchSlot(sketchId, layer.id);
@@ -32,7 +32,7 @@ export async function saveTake(p: { journalId: string; sketchId: string; take: T
     const sketch = j.sketches?.find((s) => s.id === sketchId);
     if (!sketch) return j;
     added = true;
-    return addLayerToSketch(j, sketchId, { ...layer, name: nextLayerName(sketch, !take.complete) }, take.seconds);
+    return addLayerToSketch(j, sketchId, { ...layer, name: nextLayerName(sketch, !take.complete) });
   });
   if (!added) await deleteFile(journalId, slot).catch(() => {}); // the sketch was deleted while recording
   return null;

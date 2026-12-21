@@ -211,7 +211,7 @@ export function journalToMarkdown(journal: Journal): string {
   section("## Taste shopping", links(journal.taste));
   // Written like an asset so the existing import reads it back without a problem. The audio never travels in Markdown.
   const sketchLine = (k: Sketch) =>
-    `- Voice sketch ${oneLine(k.name)} (${k.bpm} BPM, ${k.click ? `${k.bars} bars` : "no click"})${k.layers.length ? `: ${k.layers.map((l) => oneLine(l.name)).join(", ")}` : ""}`;
+    `- Voice sketch ${oneLine(k.name)} (${k.bpm} BPM, ${k.bars} bars${k.click ? "" : ", no click"})${k.layers.length ? `: ${k.layers.map((l) => oneLine(l.name)).join(", ")}` : ""}`;
   section(
     "## Asset creation",
     [...journal.assets.map((a) => `- ${oneLine(a.name)}${a.kind && a.kind !== "other" ? ` (${oneLine(a.kind)})` : ""}${a.why.trim() ? `: ${oneLine(a.why)}` : ""}`), ...(journal.sketches ?? []).map(sketchLine)],

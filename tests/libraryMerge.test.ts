@@ -271,15 +271,24 @@ test("sketches: a sketch deleted on one side but edited on the other is kept", (
   assert.deepEqual(mergedSketches(base, deleted, base), []);
 });
 
-test("sketches: a side with layers keeps its setup even if the other side (no layers) changed it", () => {
-  // The setup is locked once there is a layer, so the layers' audio only fits the setup they were recorded with.
+test("sketches: the click and the notes merge like ordinary settings, even with layers", () => {
+  const base = doc([journal({ sketches: [sketch({ layers: [layer("l1")] })] })]);
+  const clickOff = doc([journal({ updatedAt: T1, sketches: [sketch({ click: false, layers: [layer("l1")] })] })]);
+  const noted = doc([journal({ updatedAt: T2, sketches: [sketch({ notes: "verse hum", layers: [layer("l1")] })] })]);
+  const out = mergedSketches(base, clickOff, noted)![0];
+  assert.equal(out.click, false);
+  assert.equal(out.notes, "verse hum");
+  assert.equal("notes" in mergedSketches(base, base, structuredClone(base))![0], false); // empty notes leave no key
+});
+
+test("sketches: a side with layers keeps its timing even if the other side (no layers) changed it", () => {
+  // BPM and bars are locked once there is a layer, so the layers' audio only fits the timing they were recorded with.
   const base = doc([journal({ sketches: [sketch({ layers: [] })] })]);
   const withLayer = doc([journal({ updatedAt: T1, sketches: [sketch({ bpm: 90, layers: [layer("l1")] })] })]);
   const retimed = doc([journal({ updatedAt: T2, sketches: [sketch({ bpm: 120, bars: 2, click: false, layers: [] })] })]);
   for (const out of [mergedSketches(base, withLayer, retimed), mergedSketches(base, retimed, withLayer)]) {
     assert.equal(out![0].bpm, 90);
     assert.equal(out![0].bars, 4);
-    assert.equal(out![0].click, true);
     assert.deepEqual(out![0].layers.map((l) => l.id), ["l1"]);
   }
 });

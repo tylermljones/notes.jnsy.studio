@@ -157,7 +157,7 @@ test("a voice sketch is written as an asset-style line", () => {
 
 test("a sketch with the click off says no click, and with no layers has no colon part", () => {
   const k = { ...newSketch("free", 1), bpm: 100, click: false };
-  assert.match(journalToMarkdown(sketched(k)), /^- Voice sketch free \(100 BPM, no click\)$/m);
+  assert.match(journalToMarkdown(sketched(k)), /^- Voice sketch free \(100 BPM, 4 bars, no click\)$/m);
 });
 
 test("sketches come after the assets and read back as plain assets without problems", () => {
