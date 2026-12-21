@@ -39,7 +39,7 @@ Tick a task only once it's verified, and write how.
 
 - [x] Journal page comfortable to write in at 375 px wide (fixes included) (`tests/e2e/phone.spec.ts`: no sideways scroll, name field visible, all controls at least 32 px; full suite 46 pass, `npm test` 167 pass; screenshots looked at; 2026-12-22)
 - [x] Tyler tries it on his real phone: add an entry, see it at home within about ten seconds (Tyler tried it on his phone and said it works well, 2026-12-22)
-- [ ] Parked decision: QR code (needs a new dependency, Tyler to approve first)
+- [x] QR code next to the sync link, using the small `qrcode-generator` library (Tyler approved, 2026-12-22). Checked: `tests/qrCode.test.ts` (3 tests), a throwaway reader decoded the code back to the exact link, e2e shows it on and removes it on stop, screenshot looked at. Scanning with a real phone camera is still to do
 
 ## Milestone 6: pictures (later, after Milestones 1 to 5 work)
 
