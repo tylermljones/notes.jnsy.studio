@@ -126,7 +126,7 @@ export function SyncMenu({ status }: { status: LibrarySyncStatus | null }) {
           <p>
             <Pill status={status} /> <span className="muted">Journal sync is on.</span>
           </p>
-          {!online && <p className="muted">You&apos;re offline. Journals save on this device and send when you&apos;re back.</p>}
+          {!online && <p className="muted" role="status">You&apos;re offline. Journals save on this device and send when you&apos;re back.</p>}
           <p className="muted">{WARNING}</p>
           <p>
             <button type="button" className="btn" onClick={() => void copy()}>

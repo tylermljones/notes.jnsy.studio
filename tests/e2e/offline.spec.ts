@@ -67,6 +67,24 @@ async function readyForOffline(page: Page) {
   });
 }
 
+// Wait on what's actually saved in the browser's storage rather than sleeping past the debounce.
+async function savedJournals(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const req = indexedDB.open("stem-notes");
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const all = req.result.transaction("journals").objectStore("journals").getAll();
+          all.onsuccess = () => {
+            resolve(JSON.stringify(all.result));
+            req.result.close();
+          };
+        };
+      }),
+  );
+}
+
 test("opens offline and keeps writing", async ({ page, context }) => {
   await readyForOffline(page);
   await page.getByRole("button", { name: "New journal" }).click();
@@ -81,7 +99,7 @@ test("opens offline and keeps writing", async ({ page, context }) => {
   await expect(page.locator(".journal-open").first()).toContainText("Offline journal");
   await page.locator(".journal-open").first().click();
   await page.getByLabel("The idea").fill("Written with no connection");
-  await page.waitForTimeout(800); // debounced save
+  await expect.poll(() => savedJournals(page)).toContain("Written with no connection");
   await context.setOffline(false);
   await page.reload();
   await page.locator(".journal-open").first().click();
@@ -96,8 +114,19 @@ test("offline with a link hash and query", async ({ page, context }) => {
   await expect(page.getByRole("button", { name: "New journal" })).toBeVisible();
 });
 
-test("api is never cached", async ({ page }) => {
+test("api is never cached", async ({ page, context }) => {
   await readyForOffline(page);
+  // A real /api/ request made while the worker is in charge of the page.
+  const probe = () =>
+    page.evaluate(async () => {
+      try {
+        const r = await fetch("/api/preview?url=https%3A%2F%2Fexample.com%2F");
+        return `answered ${r.status}`;
+      } catch {
+        return "rejected";
+      }
+    });
+  expect(await probe()).toMatch(/^answered/);
   const urls = await page.evaluate(async () => {
     const out: string[] = [];
     for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) out.push(r.url);
@@ -105,6 +134,9 @@ test("api is never cached", async ({ page }) => {
   });
   expect(urls.length).toBeGreaterThan(0);
   expect(urls.filter((u) => new URL(u).pathname.startsWith("/api/"))).toEqual([]);
+  // Offline, the same request must fail rather than return a stored body.
+  await context.setOffline(true);
+  expect(await probe()).toBe("rejected");
 });
 
 test("sync menu and players say so when offline", async ({ page, context }) => {
@@ -118,7 +150,7 @@ test("sync menu and players say so when offline", async ({ page, context }) => {
   await taste.getByRole("button", { name: "Add link" }).click();
   await expect(taste.getByRole("link", { name: "A great video" })).toBeVisible();
   await expect(taste.getByRole("button", { name: "Play A great video" })).toBeVisible();
-  await page.waitForTimeout(800); // debounced save
+  await expect.poll(() => savedJournals(page)).toContain("dQw4w9WgXcQ");
   await page.goto("/");
   await page.getByRole("button", { name: "Sync my journals" }).click();
   await expect(page.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
