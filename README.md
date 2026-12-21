@@ -78,6 +78,17 @@ The same steps are written down as test vectors (`tests/fixtures/live-vectors.js
 
 It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Only text syncs. Pictures, audio, video and PDFs stay on the device they were added on, and the other device shows "File is on your other device". If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copy and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
 
+### Voice sketches
+
+Music journals can hold voice sketches in Asset creation, for getting a song idea down before opening a DAW.
+
+1. Press "Add voice sketch", pick a tempo and bar count (or turn the click off), and put headphones on. Without them the earlier layers bleed into the new one.
+2. Press "Record layer" and allow the microphone when your browser asks. After a one-bar count-in it records one pass of the loop while playing the layers you already have. Each take is a new layer.
+3. Each layer has a name, volume, mute, solo, a nudge in milliseconds if it sounds early or late, and delete.
+4. "Use as draft" mixes the layers you can hear into the Assemble draft slot, so the audit tools work on it.
+
+The microphone is on only while recording. It works offline once the app is cached. Layer audio does not sync between devices yet: the other device shows the layers with "File is on your other device". How it is built is in [docs/design.md](docs/design.md).
+
 ### Install and use offline
 
 The app can be installed and opens with no connection. It needs one online visit first, so it can save itself to the device.
@@ -104,7 +115,7 @@ Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a
 ```
 npm install
 npm run dev       # http://localhost:3000
-npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing, markers, live links
+npm test          # unit tests: DSP (EBU Tech 3341), stems, WAV/AIFF headers, database migration, sharing, markers, live links, voice sketch timing
 npm run build     # production build, then writes public/sw.js (the offline worker, not committed)
 npm run test:e2e  # builds, then runs the Playwright browser tests against `next start`
 ```
@@ -138,6 +149,12 @@ src/
   components/SyncMenu.tsx  Start screen sync menu: turn on, copy link, QR code, status, stop
   components/JoinByLink.tsx  Join box (shown while sync is off): paste a link or scan a QR code
   app/api/live/[room]/     The live link API route
+  lib/sketchPlayer.ts      Voice sketch playback and recording on its own Engine
+  lib/sketchRecorder.ts    Opens the microphone and collects its samples (worklet in public/sketch-recorder.worklet.js)
+  lib/sketchTiming.ts      Pure: loop length, capture window, nudge rotation, click schedule
+  lib/sketchCard.ts        Pure: layer names, locking, add and remove layers, the draft mix
+  lib/wav.ts               Pure: mono WAV encode and decode, layer mixing
+  components/journal/VoiceSketch.tsx  The Voice sketch card
   lib/gatherFiles.ts       Files and folders from a drop or a picker
   lib/engine.ts            Multi-stem Web Audio playback on one AudioContext clock
   lib/db.ts                IndexedDB v3: projects, audio, journals, files; v1 migration
