@@ -7,3 +7,4 @@ test-results
 playwright-report
 
 learning-journal.md
+public/sw.js

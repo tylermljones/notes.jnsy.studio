@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "next build --webpack",
+    "build": "next build --webpack && node scripts/make-sw.mjs",
     "start": "next start",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:e2e": "npm run build && playwright test"
