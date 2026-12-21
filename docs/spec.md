@@ -1,0 +1,54 @@
+# Journal sync: spec
+
+Signed off: 2026-12-21
+
+## What it does
+
+Write in your journals on your phone, then pick them up on your computer at home (and the other way round), with no account.
+
+Today journals live in one browser's own storage, so a phone and a computer can't see each other's. This adds a private sync link for your whole journal library. Open the link once on a second device and the two stay in step.
+
+## Who it's for
+
+Tyler first. Anyone else using the app is welcome to it, but nothing here is built around a second user.
+
+## How it should feel
+
+- On the computer: press "Sync my journals" and get a private link (and a QR code to scan with the phone).
+- On the phone: open the link. Your journals appear. From then on, writing on either device shows up on the other within a few seconds.
+- Nothing to sign into. The link is the key, so it's treated like a password and the app says so.
+- Works offline for writing. Changes send when you're back online.
+- Never loses work. If both devices edit the same text, both versions are kept.
+
+## Decisions to sign off
+
+1. **One link for the whole library**, not one per journal. A new journal started on the phone must reach the computer without setting anything up again.
+2. **Text only.** Names, briefs, notes, links, asset lists, audit notes, reflections, groups and ordering sync. Uploaded files, pictures, audio and video stay on the device they were added on (they're too heavy for a phone connection and the server's size limit). A synced item that has a file elsewhere shows "File is on your other device".
+3. **Reuse the existing live link design.** The key sits after the `#`, the server only holds an encrypted copy, and it can't read your journals. The current code only carries audio notes, so the sync part needs generalising to carry journals.
+4. **Encrypted, in the Redis we already use.** No new database and no login. The server holds only a scrambled copy.
+5. **Journal sync never expires and has a bigger size cap.** Audio-note links keep their 90 days and 256 KB. Journal rooms stay until you stop sync, and the cap is raised (to about 2 MB) so a text library fits.
+6. **Same-text edits keep both.** If both devices change the same text field before syncing, the later one wins in place and the other is saved in a clearly marked "Other version" block under it. No silent overwrites.
+7. **Deletes are safe.** A journal deleted on one device and edited on the other comes back (same rule as audio notes today).
+
+## Out of scope
+
+- Accounts, sign-in, or sharing a journal with other people.
+- Syncing files, pictures, audio or video.
+- Syncing into the jnsy.studio `learning-journal.md` or blog posts. That's a separate project.
+- An installable app or offline opening of the page itself (the page still needs to load once with a connection).
+- Notifications, search, or editing history.
+
+## How we'll know it works
+
+- Unit tests: library merge keeps both versions on a same-field clash, takes one-sided edits, brings back a deleted-but-edited journal, and ignores files. Encryption round-trips, and the live test vectors still pass.
+- Browser test (Playwright, two browsers on one link): create a journal in one, see it in the other; edit the same brief in both while offline, reconnect, and see both versions kept.
+- Server test: the server only ever stores the room id, a token hash, a version and an encrypted blob. Library sizes over the limit are refused cleanly with a message, not lost.
+- By hand on Tyler's real phone: scan the QR code, see the journals, add an entry on the phone, see it on the home computer within about ten seconds.
+- The journal page is comfortable to write in on a phone-sized screen (checked at 375 px wide). Phone layout fixes needed for that are in scope.
+
+## Risks and open questions
+
+- **Size limit.** The cap is our own setting, not Redis's. At about 2 MB a text-only library should fit for a long time. We'll measure real journals first. If one ever doesn't fit, the app says so clearly rather than failing quietly.
+- **Link safety.** Anyone with the link can read and change the journals. Stopping sync deletes the server copy. With no expiry, a lost link means an unreadable copy sitting on the server, so "stop sync" must be easy to find.
+- **QR code.** Showing one probably needs a small library, which counts as a new dependency. Fallback is "copy link and send it to yourself".
+- **Existing live links** for audio notes must keep working unchanged.
