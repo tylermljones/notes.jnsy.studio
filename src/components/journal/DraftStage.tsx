@@ -52,7 +52,7 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
         <div className="file-card">
           <div>
             <span className="file-name">{d.name}</span>
-            <span className="muted">{formatBytes(d.size)} · added {new Date(d.addedAt).toLocaleDateString()}</span>
+            <span className="muted">{formatBytes(d.size)} · added {new Date(d.addedAt).toLocaleDateString()}{d.fileElsewhere ? " · File is on your other device" : ""}</span>
           </div>
           <div className="row">
             <button

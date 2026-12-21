@@ -107,6 +107,8 @@ type Props = {
   refusal: string;
 };
 
+const ELSEWHERE = "File is on your other device";
+
 /** A board of links (with previews and players), images, audio, PDFs and (optionally) screen recordings, kept in the browser. Used for the mood board and the release evidence. */
 export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allowVideo, testId, refusal }: Props) {
   const [address, setAddress] = useState("");
@@ -310,10 +312,10 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={file} alt={t.title} />
                 ) : (
-                  <div className="taste-missing muted">File missing</div>
+                  <div className="taste-missing muted">{t.fileElsewhere ? ELSEWHERE : "File missing"}</div>
                 ))}
-                {t.kind === "video" && (file ? <video src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">File missing</div>)}
-                {t.kind === "audio" && (file ? <audio src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">File missing</div>)}
+                {t.kind === "video" && (file ? <video src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">{t.fileElsewhere ? ELSEWHERE : "File missing"}</div>)}
+                {t.kind === "audio" && (file ? <audio src={file} controls aria-label={t.title} /> : <div className="taste-missing muted">{t.fileElsewhere ? ELSEWHERE : "File missing"}</div>)}
                 {t.kind === "pdf" &&
                   (file ? (
                     <>
@@ -321,7 +323,7 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
                       <a href={file} target="_blank" rel="noopener noreferrer" className="taste-host">Open {t.title}.pdf in a new tab</a>
                     </>
                   ) : (
-                    <div className="taste-missing muted">File missing</div>
+                    <div className="taste-missing muted">{t.fileElsewhere ? ELSEWHERE : "File missing"}</div>
                   ))}
                 {embed &&
                   (playing.has(t.id) ? (
