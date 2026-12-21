@@ -22,8 +22,8 @@ export const STAGES: { id: StageId; label: string; step: number }[] = [
   { id: "release", label: "Release and reflect", step: 6 },
 ];
 
-/** A stored file. `sessionId` is the audio session (a `Project` id), music drafts only. */
-export type FileRef = { name: string; size: number; type: string; addedAt: number; sessionId?: string };
+/** A stored file. `sessionId` is the audio session (a `Project` id), music drafts only. `fileElsewhere` means the file lives on another device. */
+export type FileRef = { name: string; size: number; type: string; addedAt: number; sessionId?: string; fileElsewhere?: true };
 
 /** What we learned about a link when it was added. The picture itself is stored as a file in the same slot as an image. */
 export type LinkPreview = { site?: string; hasImage?: boolean; /** Pinterest boards: how many pins. */ pins?: number; /** A Bandcamp player address; checked again before it is shown. */ bandcamp?: string };
@@ -36,12 +36,14 @@ export type TasteItem = {
   url?: string;
   preview?: LinkPreview;
   createdAt: number;
+  /** Set when this came from another device's library and the file didn't come with it. */
+  fileElsewhere?: true;
 };
 
 /** Whether an item has a stored file: its own file, or a link's preview picture. */
 export const itemHasFile = (t: TasteItem) => t.kind !== "link" || !!t.preview?.hasImage;
 
-export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; fileName?: string; createdAt: number };
+export type Asset = { id: string; name: string; kind: string; why: string; hasFile: boolean; fileName?: string; createdAt: number; fileElsewhere?: true };
 
 export type AuditNote = { id: string; text: string; resolved: boolean; createdAt: number };
 

@@ -1,0 +1,83 @@
+// The journal library as one text-only document, for syncing between devices.
+//
+// Files never go in: a file with metadata only is marked `fileElsewhere`, so the other device can show
+// that it exists without pretending it has the bytes. Pure (no browser APIs), so it runs in Node tests.
+
+import type { Asset, FileRef, Journal, TasteItem } from "./journal.ts";
+import { itemHasFile } from "./journal.ts";
+import type { Group } from "./journalGroups.ts";
+
+export const LIBRARY_FORMAT = "journal-library";
+export const LIBRARY_VERSION = 1;
+
+export type LibraryDoc = {
+  format: typeof LIBRARY_FORMAT;
+  version: typeof LIBRARY_VERSION;
+  journals: Record<string, Journal>;
+  groups: Record<string, Group>;
+};
+
+/** Safe to show to the person. */
+export class LibraryError extends Error {}
+
+export const emptyLibrary = (): LibraryDoc => ({ format: LIBRARY_FORMAT, version: LIBRARY_VERSION, journals: {}, groups: {} });
+
+// sessionId points at audio in this device's own database, so it means nothing anywhere else.
+const fileRef = (f: FileRef | null): FileRef | null => {
+  if (!f) return null;
+  const { sessionId: _sessionId, ...rest } = f;
+  return { ...rest, fileElsewhere: true };
+};
+
+const taste = (t: TasteItem): TasteItem => {
+  const copy = structuredClone(t);
+  if (itemHasFile(t)) copy.fileElsewhere = true;
+  return copy;
+};
+
+const asset = (a: Asset): Asset => {
+  const copy = structuredClone(a);
+  if (a.hasFile) copy.fileElsewhere = true;
+  return copy;
+};
+
+export function toLibrary(journals: Journal[], groups: Group[]): LibraryDoc {
+  const doc = emptyLibrary();
+  for (const j of journals) {
+    const copy = structuredClone(j);
+    doc.journals[j.id] = {
+      ...copy,
+      taste: j.taste.map(taste),
+      assets: j.assets.map(asset),
+      draft: fileRef(j.draft),
+      final: fileRef(j.final),
+      ...(j.releaseItems ? { releaseItems: j.releaseItems.map(taste) } : {}),
+    };
+  }
+  for (const g of groups) doc.groups[g.id] = structuredClone(g);
+  return doc;
+}
+
+export function fromLibrary(doc: LibraryDoc): { journals: Journal[]; groups: Group[] } {
+  const copy = structuredClone(doc);
+  return { journals: Object.values(copy.journals), groups: Object.values(copy.groups) };
+}
+
+export function parseLibrary(text: string): LibraryDoc {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new LibraryError("That isn't a journal library.");
+  }
+  const d = data as Partial<LibraryDoc> | null;
+  if (!d || typeof d !== "object" || d.format !== LIBRARY_FORMAT || typeof d.version !== "number") {
+    throw new LibraryError("That isn't a journal library.");
+  }
+  if (d.version > LIBRARY_VERSION) throw new LibraryError("This library was made by a newer version of the app. Update the app and try again.");
+  const plain = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!plain(d.journals) || !plain(d.groups)) throw new LibraryError("That journal library is damaged.");
+  return d as LibraryDoc;
+}
+
+export const serializeLibrary = (doc: LibraryDoc): string => JSON.stringify(doc);
