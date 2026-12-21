@@ -421,7 +421,7 @@ export function VoiceSketch({ journal, sketch, update, engine }: { journal: Jour
       {sketch.layers.length > 0 && (
         <div className="sketch-draft">
           <button type="button" className="btn" onClick={() => void useAsDraft()} disabled={recording || makingDraft || draftHint !== ""}>
-            {makingDraft ? "Making the draft…" : "Use as draft"}
+            {makingDraft ? "Making the draftâ€¦" : "Use as draft"}
           </button>
           <p className="field-hint muted">{draftHint || "Mixes the layers you can hear into one pass and puts it in step 3, Assemble draft."}</p>
           {draftMessage && <p className="error" role="alert">{draftMessage}</p>}
