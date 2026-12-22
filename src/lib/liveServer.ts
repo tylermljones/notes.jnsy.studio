@@ -57,6 +57,11 @@ export interface LiveStore {
   delete(room: string, tokenHash: string): Promise<boolean>;
   /** Count a request from this address; returns the count in the current minute. */
   hit(address: string): Promise<number>;
+  /** The room's token hash (null = no such room), without reading its blob. */
+  tokenHash(room: string): Promise<string | null>;
+  /** Add to the running total of the room's picture bytes and return it. `n` may be 0 or negative. */
+  addBytes(room: string, n: number): Promise<number>;
+  clearBytes(room: string): Promise<void>;
   /** Close any connection (tests). */
   close?(): Promise<void>;
 }
@@ -69,6 +74,7 @@ export const hashToken = (token: string) => hex(sha256(new TextEncoder().encode(
 export function memoryStore(now = () => Date.now()): LiveStore {
   const rooms = new Map<string, Room & { expires: number }>();
   const hits = new Map<string, { minute: number; count: number }>();
+  const bytes = new Map<string, number>();
   const live = (room: string) => {
     const r = rooms.get(room);
     if (r && r.expires <= now()) rooms.delete(room);
@@ -99,6 +105,17 @@ export function memoryStore(now = () => Date.now()): LiveStore {
       const count = h && h.minute === minute ? h.count + 1 : 1;
       hits.set(address, { minute, count });
       return count;
+    },
+    async tokenHash(room) {
+      return live(room)?.tokenHash ?? null;
+    },
+    async addBytes(room, n) {
+      const total = (bytes.get(room) ?? 0) + n;
+      bytes.set(room, total);
+      return total;
+    },
+    async clearBytes(room) {
+      bytes.delete(room);
     },
   };
 }
@@ -144,6 +161,15 @@ function redisStore(call: Call, prefix: string): LiveStore {
       const count = Number(await call(["INCR", k]));
       if (count === 1) await call(["EXPIRE", k, "120"]);
       return count;
+    },
+    async tokenHash(room) {
+      return (await call(["HGET", key(room), "w"])) as string | null;
+    },
+    async addBytes(room, n) {
+      return Number(await call(["INCRBY", `${prefix}:bytes:${room}`, String(n)]));
+    },
+    async clearBytes(room) {
+      await call(["DEL", `${prefix}:bytes:${room}`]);
     },
   };
 }
@@ -192,8 +218,17 @@ export function storeFromEnv(env: Record<string, string | undefined>, prefix = "
   const token = env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
   if (env.LIVE_STORE !== "memory" && url && token) return upstashStore(url, token, prefix);
   if (env.LIVE_STORE !== "memory" && env.REDIS_URL) return redisUrlStore(env.REDIS_URL, prefix);
-  if (env.LIVE_STORE === "memory" || env.NODE_ENV !== "production") return memoryStore();
+  if (env.LIVE_STORE === "memory" || env.NODE_ENV !== "production") return sharedMemoryStore(prefix);
   return null;
+}
+
+// Each route is bundled on its own, so without this the sync and picture routes wouldn't see the same rooms.
+function sharedMemoryStore(prefix: string): LiveStore {
+  const shared = globalThis as { memoryRooms?: Map<string, LiveStore> };
+  const stores = (shared.memoryRooms ??= new Map());
+  let store = stores.get(prefix);
+  if (!store) stores.set(prefix, (store = memoryStore()));
+  return store;
 }
 
 // ---- Requests ----
