@@ -1,5 +1,28 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
-import { openSectionsByDefault, watchErrors } from "./helpers";
+import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { openSectionsByDefault } from "./helpers";
+
+/**
+ * A second or third device, with an address of its own. The server limits requests per address, and
+ * every test otherwise shares one, so two devices polling fast here would starve the tests that follow.
+ */
+async function device(browser: Browser, address: string) {
+  const ctx = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": address } });
+  await openSectionsByDefault(ctx);
+  return ctx;
+}
+
+/** Console and page errors, leaving out what the sync routes answer on purpose (nothing there, stopped, cut off). */
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    const url = m.location().url;
+    if (m.type() !== "error" || url.endsWith("/favicon.ico")) return;
+    if (url.includes("/api/sync/") && /404|410|ERR_/.test(m.text())) return;
+    errors.push(`${m.text()} ${url}`);
+  });
+  page.on("pageerror", (e) => errors.push(e.message));
+  return errors;
+}
 
 async function prep(page: Page) {
   await page.addInitScript(() => localStorage.setItem("stemNotes.livePollMs", "500"));
@@ -30,10 +53,8 @@ async function expectSyncedCopy(img: Locator) {
 
 test("pictures show on a second device as smaller copies, and stay after sync stops", async ({ browser }) => {
   test.setTimeout(120_000);
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
-  await openSectionsByDefault(ctxA);
-  await openSectionsByDefault(ctxB);
+  const ctxA = await device(browser, "pictures-1a");
+  const ctxB = await device(browser, "pictures-1b");
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   const errors = [a, b].map(watchErrors);
@@ -115,8 +136,50 @@ test("pictures show on a second device as smaller copies, and stay after sync st
   await expectSyncedCopy(mood.first());
   await expectSyncedCopy(hero);
 
-  const expected = (m: string) => m.includes("404") || m.includes("410") || m.includes("ERR_");
-  for (const e of errors) expect(e.filter((m) => !expected(m))).toEqual([]);
+  for (const e of errors) expect(e).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
+
+test("a final replaced on the other device shows their picture, not the old local one", async ({ browser }) => {
+  const ctxA = await device(browser, "pictures-2a");
+  const ctxB = await device(browser, "pictures-2b");
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  const errors = [a, b].map(watchErrors);
+  await prep(a);
+  await prep(b);
+
+  await a.goto("/");
+  await a.getByRole("button", { name: "New journal" }).click();
+  await a.getByLabel("Journal name").fill("Replaced journal");
+  await a.getByRole("radio", { name: /Visual/ }).check();
+  await a.getByRole("button", { name: "Create journal" }).click();
+  await a.waitForTimeout(800); // debounced save
+  await a.goto("/");
+  await a.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(a.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+  const link = await a.getByLabel("Private sync link").inputValue();
+
+  await b.goto(link);
+  await b.getByRole("button", { name: "Join sync" }).click();
+  await b.locator(".journal-open").first().click({ timeout: 15_000 });
+  const release = b.locator("#stage-release");
+  await release.getByTestId("final-file-input").setInputFiles(await bigPng(b, "mine.png", 10));
+  await expect(release.getByRole("img", { name: "Final: mine.png" })).toBeVisible();
+
+  await a.locator(".journal-open").first().click();
+  await expect(a.locator("#stage-release").getByText("mine.png")).toBeVisible({ timeout: 15_000 });
+  await a.locator("#stage-release").getByTestId("final-file-input").setInputFiles(await bigPng(a, "theirs.png", 200));
+
+  // 1600 wide is the synced copy. The old file on B is 2000 wide.
+  await expectSyncedCopy(release.getByRole("img", { name: "Final: theirs.png" }));
+
+  await a.goto("/");
+  a.once("dialog", (d) => void d.accept());
+  await a.getByRole("button", { name: "Stop sync" }).click();
+  await expect(a.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+  for (const e of errors) expect(e).toEqual([]);
   await ctxA.close();
   await ctxB.close();
 });

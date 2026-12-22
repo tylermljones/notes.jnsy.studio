@@ -311,3 +311,48 @@ test("sent ids are read from storage once, and can be forgotten", () => {
   assert.equal(s.items.size, 0);
   assert.ok(!sentPictures.has("old") && !sentPictures.has("new"));
 });
+
+test("downloads run two at a time, one per picture, and cached copies don't wait", async () => {
+  const key = newSyncKey();
+  const f = fake();
+  const refs = ["a", "b", "c", "d"].map((n) => ref(`taste/${n}`, { elsewhere: true }));
+  for (const r of refs) onServer(f, key, r, r.slot);
+  const cached = ref("taste/z", { elsewhere: true });
+  f.files.set(`j1/${syncedSlot("taste/z", "")}`, text("kept"));
+  // Hold every download until released.
+  const serve = f.ports.fetch;
+  const held: (() => void)[] = [];
+  let asked = 0;
+  f.ports.fetch = async (input, init) => {
+    asked++;
+    await new Promise<void>((r) => held.push(r));
+    return serve(input, init);
+  };
+  const all = [...refs, refs[0]].map((r) => fetchPicture(key, r, f.ports));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(asked, 2);
+  assert.equal(await (await fetchPicture(key, cached, f.ports))!.text(), "kept");
+  while (held.length) {
+    held.shift()!();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(held.length <= 2);
+  }
+  const got = await Promise.all(all);
+  assert.deepEqual(await Promise.all(got.map((b) => b!.text())), ["taste/a", "taste/b", "taste/c", "taste/d", "taste/a"]);
+  assert.equal(asked, 4);
+});
+
+test("after 'too many requests' downloads pause for a minute", async () => {
+  const key = newSyncKey();
+  const f = fake();
+  const a = ref("taste/a", { elsewhere: true });
+  const b = ref("taste/b", { elsewhere: true });
+  onServer(f, key, a, "a");
+  onServer(f, key, b, "b");
+  f.state.answers = [429];
+  assert.equal(await fetchPicture(key, a, f.ports), null);
+  assert.equal(await fetchPicture(key, b, f.ports), null);
+  assert.equal(f.gets(), 1);
+  f.state.now += 60_000;
+  assert.equal(await (await fetchPicture(key, b, f.ports))!.text(), "b");
+});

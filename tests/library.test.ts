@@ -165,3 +165,18 @@ test("mergeJournalCopies keeps sketches from a local edit and a stored remote ch
   assert.deepEqual(out2.sketches?.[0].layers.map((l) => l.id), ["l1", "l2", "l9"]);
   assert.equal(out2.sketches?.[0].name, "renamed here");
 });
+
+test("resolve leaves a file marked elsewhere when this device only had the words about it", () => {
+  const asset = { id: "a1", name: "Hero", kind: "", why: "", hasFile: false, createdAt: 1 };
+  const link = item("l1", "link", { url: "https://example.com" });
+  const local: Journal = { ...textOnly(), assets: [asset], taste: [link] };
+  // The other device then attached a file, and its link preview arrived.
+  const merged: Journal = {
+    ...local,
+    assets: [{ ...asset, hasFile: true, fileName: "hero.png", fileElsewhere: true }],
+    taste: [{ ...link, preview: { hasImage: true }, fileElsewhere: true }],
+  };
+  const out = resolve(merged, local);
+  assert.equal(out.assets[0].fileElsewhere, true);
+  assert.equal(out.taste[0].fileElsewhere, true);
+});

@@ -130,6 +130,45 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
       }));
 }
 
+/** A full board asks for dozens at once, which would run into the server's rate limit. */
+const MAX_DOWNLOADS = 2;
+let downloading = 0;
+const queue: (() => void)[] = [];
+/** Downloads under way, so a picture wanted twice is fetched once. */
+const underWay = new Map<string, Promise<Blob | null>>();
+/** Per room: when to start asking again after "too many requests". */
+const busyUntil = new Map<string, number>();
+
+async function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  // A finishing download hands its place straight to the next one, so the count stays put.
+  if (downloading >= MAX_DOWNLOADS) await new Promise<void>((go) => queue.push(go));
+  else downloading++;
+  try {
+    return await job();
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else downloading--;
+  }
+}
+
+async function download(keys: LiveKeys, id: string, journalId: string, slot: string, ports: PicturePorts): Promise<Blob | null> {
+  try {
+    // Null without asking: whoever wants it tries again later.
+    if (ports.now() < (busyUntil.get(keys.room) ?? 0)) return null;
+    const res = await ports.fetch(pictureUrl(keys.room, id), { headers: { authorization: `Bearer ${keys.writeToken}` }, cache: "no-store" });
+    if (res.status === 429) busyUntil.set(keys.room, ports.now() + BUSY_WAIT_MS);
+    if (!res.ok) return null;
+    const plain = decryptPicture(new Uint8Array(await res.arrayBuffer()), keys, id);
+    const picture = new Blob([plain as Uint8Array<ArrayBuffer>], { type: "image/jpeg" });
+    // No room to keep it is no reason not to show it.
+    await ports.put(journalId, slot, picture).catch(() => undefined);
+    return picture;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The other device's picture: the cached copy, or a download. Null if it can't be had right now.
  * `key` is null when sync is off, and then only the cache is used.
@@ -142,13 +181,13 @@ export async function fetchPicture(key: string | null, ref: { journalId: string;
     if (!key) return null;
     const keys = syncKeys(key);
     const id = pictureId(keys, ref);
-    const res = await ports.fetch(pictureUrl(keys.room, id), { headers: { authorization: `Bearer ${keys.writeToken}` }, cache: "no-store" });
-    if (!res.ok) return null;
-    const plain = decryptPicture(new Uint8Array(await res.arrayBuffer()), keys, id);
-    const picture = new Blob([plain as Uint8Array<ArrayBuffer>], { type: "image/jpeg" });
-    // No room to keep it is no reason not to show it.
-    await ports.put(ref.journalId, slot, picture).catch(() => undefined);
-    return picture;
+    const name = `${keys.room}/${id}`;
+    let wanted = underWay.get(name);
+    if (!wanted) {
+      wanted = inTurn(() => download(keys, id, ref.journalId, slot, ports)).finally(() => underWay.delete(name));
+      underWay.set(name, wanted);
+    }
+    return await wanted;
   } catch {
     return null;
   }

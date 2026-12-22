@@ -55,6 +55,11 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
   const [blobs, setBlobs] = useState<{ draft: Blob | null; final: Blob | null }>({ draft: null, final: null });
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // A file this device once held can be left behind when the other device replaces it. It isn't deleted,
+  // but it mustn't be shown or played under the new one's name.
+  const draftBlob = journal.draft?.fileElsewhere ? null : blobs.draft;
+  const finalBlob = journal.final?.fileElsewhere ? null : blobs.final;
+
   const finalAt = journal.final?.addedAt;
   // Load the stored files for a preview (other project types).
   useEffect(() => {
@@ -70,13 +75,13 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
 
   // Music: put the final into the engine as the reference, matched in loudness to the draft.
   useEffect(() => {
-    if (!musicReady || !blobs.final || !journal.final) {
+    if (!musicReady || !finalBlob || !journal.final) {
       engine.setReference(null);
       setDiff(null);
       return;
     }
     let cancelled = false;
-    const file = new File([blobs.final], journal.final.name, { type: journal.final.type });
+    const file = new File([finalBlob], journal.final.name, { type: journal.final.type });
     void analyseReference(file, engine)
       .then(({ reference, buffer }) => {
         if (cancelled || session.status !== "ready") return;
@@ -92,7 +97,7 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
     };
     // `which` is applied separately below; reloading the final on every toggle would be slow.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [musicReady, blobs.final, journal.final, engine]);
+  }, [musicReady, finalBlob, journal.final, engine]);
 
   const choose = (w: Which) => {
     setWhich(w);
@@ -124,7 +129,6 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
     setBlobs((b) => ({ ...b, final: null }));
   };
 
-  const draftBlob = blobs.draft;
   const f = journal.final;
   const draftPicture = pictureElsewhere(journal, "draft");
   const finalPicture = pictureElsewhere(journal, "final");
@@ -206,12 +210,12 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
       )}
       {!tools.waveformAudit && (
         <div className="release-view">
-          {which === "final" && f && blobs.final && <Preview blob={blobs.final} label="Final" name={f.name} type={f.type} />}
+          {which === "final" && f && finalBlob && <Preview blob={finalBlob} label="Final" name={f.name} type={f.type} />}
           {which === "draft" && journal.draft && draftBlob && <Preview blob={draftBlob} label="Draft" name={journal.draft.name} type={journal.draft.type} />}
-          {which === "final" && f && !blobs.final && finalPicture && (
+          {which === "final" && f && finalPicture && (
             <OtherDevicePicture journalId={journal.id} slot="final" version={finalPicture.version} alt={`Final: ${f.name}`} />
           )}
-          {which === "draft" && journal.draft && !draftBlob && draftPicture && (
+          {which === "draft" && journal.draft && draftPicture && (
             <OtherDevicePicture journalId={journal.id} slot="draft" version={draftPicture.version} alt={`Draft: ${journal.draft.name}`} />
           )}
         </div>
