@@ -156,6 +156,10 @@ async function checkPictureCalls(store: ReturnType<typeof memoryStore>) {
   await store.clearBytes(k.room);
   assert.equal(await store.addBytes(k.room, 0), 0);
   await store.clearBytes(k.room);
+  // A rollback that lands after the count was cleared can't leave it below zero.
+  assert.equal(await store.addBytes(k.room, -5), 0);
+  assert.equal(await store.addBytes(k.room, 3), 3);
+  await store.clearBytes(k.room);
   await store.delete(k.room, "hash");
 }
 

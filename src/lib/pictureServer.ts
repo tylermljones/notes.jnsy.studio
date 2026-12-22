@@ -2,7 +2,7 @@
 // Only someone with the write token of an existing room can reach that room's pictures.
 
 import { del, get, list, put } from "@vercel/blob";
-import { hashToken, type LiveStore } from "./liveServer.ts";
+import { handleLive, hashToken, SYNC_LIMITS, type LiveRequest, type LiveResponse, type LiveStore } from "./liveServer.ts";
 import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES } from "./pictures.ts";
 
 /** Picture requests per minute per address, counted apart so a big first upload can't stall text sync. */
@@ -11,6 +11,7 @@ export const PICTURE_RATE_LIMIT_PER_MINUTE = 60;
 export interface PictureStore {
   put(path: string, bytes: Uint8Array): Promise<void>;
   get(path: string): Promise<Uint8Array | null>;
+  remove(path: string): Promise<void>;
   removeRoom(room: string): Promise<void>;
 }
 
@@ -25,28 +26,40 @@ export function memoryPictures(): PictureStore {
     async get(path) {
       return files.get(path)?.slice() ?? null;
     },
+    async remove(path) {
+      files.delete(path);
+    },
     async removeRoom(room) {
-      for (const path of files.keys()) if (path.startsWith(roomPrefix(room))) files.delete(path);
+      for(const path of files.keys()) if (path.startsWith(roomPrefix(room))) files.delete(path);
     },
   };
 }
 
-/** A private Vercel Blob store. The SDK reads its own credentials from the environment. */
-export function blobPictures(): PictureStore {
+/**
+ * A private Vercel Blob store. The SDK reads its own credentials from the environment.
+ * Every call has a time limit: left alone, the SDK retries for minutes and the server kills the request first.
+ */
+export function blobPictures({ callMs = 15_000, removeRoomMs = 30_000 } = {}): PictureStore {
+  const limit = () => AbortSignal.timeout(callMs);
   return {
     async put(path, bytes) {
-      await put(path, Buffer.from(bytes), { access: "private", allowOverwrite: true, contentType: "application/octet-stream" });
+      await put(path, Buffer.from(bytes), { access: "private", allowOverwrite: true, contentType: "application/octet-stream", abortSignal: limit() });
     },
     async get(path) {
-      const found = await get(path, { access: "private" });
+      const found = await get(path, { access: "private", abortSignal: limit() });
       if (!found || found.statusCode !== 200) return null;
       return new Uint8Array(await new Response(found.stream).arrayBuffer());
     },
+    async remove(path) {
+      await del(path, { abortSignal: limit() });
+    },
     async removeRoom(room) {
+      // One limit for the whole loop, however many pages there are.
+      const abortSignal = AbortSignal.timeout(removeRoomMs);
       let cursor: string | undefined;
       do {
-        const page = await list({ prefix: roomPrefix(room), cursor });
-        if (page.blobs.length) await del(page.blobs.map((b) => b.url));
+        const page = await list({ prefix: roomPrefix(room), cursor, abortSignal });
+        if (page.blobs.length) await del(page.blobs.map((b) => b.url), { abortSignal });
         cursor = page.hasMore ? page.cursor : undefined;
       } while (cursor);
     },
@@ -119,17 +132,23 @@ export async function handlePicture(rooms: LiveStore | null, pictures: PictureSt
     }
     try {
       await pictures.put(path, bytes);
-      // Sync may have been stopped while this was uploading; don't leave the picture behind.
-      if ((await rooms.tokenHash(req.room)) === null) {
-        await pictures.removeRoom(req.room);
-        await rooms.clearBytes(req.room);
-        return refuse(404, "No such room.");
-      }
-    } catch {
+    } catch (e) {
+      // A timed-out upload may still have landed.
+      if ((e as Error).name === "TimeoutError") await pictures.remove(path).catch(() => undefined);
       await rooms.addBytes(req.room, -bytes.length);
       return unavailable();
     }
-    return { status: 204 };
+    // Stored, so from here the bytes stay counted whatever fails: the count is an upper bound.
+    // Sync may have been stopped while this was uploading; don't leave the picture behind.
+    const stopped = await rooms.tokenHash(req.room).then((h) => h === null, () => false);
+    if (!stopped) return { status: 204 };
+    try {
+      await pictures.removeRoom(req.room);
+      await rooms.clearBytes(req.room);
+    } catch {
+      // The count is left, as the pictures may still be there.
+    }
+    return refuse(404, "No such room.");
   }
 
   return refuse(405, "Method not allowed.");
@@ -149,4 +168,14 @@ export async function deleteRoomPictures(rooms: LiveStore, pictures: PictureStor
   }
   await rooms.clearBytes(room);
   return true;
+}
+
+/** Journal sync requests. Stopping sync takes the pictures with it, and first, so a failure can be retried while the room still exists. */
+export function handleSync(rooms: LiveStore | null, pictures: PictureStore | null, req: LiveRequest): Promise<LiveResponse> {
+  return handleLive(rooms, req, SYNC_LIMITS, async () =>
+    // handleLive only gets here with a store.
+    (await deleteRoomPictures(rooms!, pictures, req.room, req.authorization))
+      ? null
+      : { status: 503, json: { error: "Couldn't delete your synced pictures. Try stopping sync again." } },
+  );
 }

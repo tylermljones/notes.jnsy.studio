@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleLive, hashToken, memoryStore, storeFromEnv, SYNC_LIMITS, type LiveStore } from "../src/lib/liveServer.ts";
-import { deleteRoomPictures, handlePicture, memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
+import { handleLive, hashToken, memoryStore, RATE_LIMIT_PER_MINUTE, storeFromEnv, SYNC_LIMITS, type LiveStore } from "../src/lib/liveServer.ts";
+import { blobPictures, deleteRoomPictures, handlePicture, handleSync,memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
 import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES } from "../src/lib/pictures.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
@@ -30,6 +30,7 @@ async function withRooms(...all: (typeof keys)[]): Promise<LiveStore> {
 const broken: PictureStore = {
   put: async () => { throw new Error("blob down"); },
   get: async () => { throw new Error("blob down"); },
+  remove: async () => { throw new Error("blob down"); },
   removeRoom: async () => { throw new Error("blob down"); },
 };
 
@@ -48,6 +49,7 @@ test("picture route: refused without stores, good ids, the right token and an ex
   const pictures: PictureStore = {
     put: async () => { touched++; },
     get: async () => { touched++; return null; },
+    remove: async () => { touched++; },
     removeRoom: async () => { touched++; },
   };
   for (const [r, p] of [[null, pictures], [rooms, null]] as const) {
@@ -170,4 +172,134 @@ test("picture store choice, and memory stores shared between routes", () => {
   assert.equal(storeFromEnv(env, "sync"), storeFromEnv(env, "sync"));
   assert.notEqual(storeFromEnv(env, "sync"), storeFromEnv(env));
   assert.notEqual(memoryStore(), memoryStore());
+});
+
+// ---- The Blob store, against a stubbed network ----
+
+/** Runs `fn` with fake Blob credentials and `fake` in place of fetch. */
+async function withFetch(fake: (url: string, init: RequestInit) => Promise<Response>, fn: () => Promise<void>) {
+  const { fetch } = globalThis;
+  const before = process.env.BLOB_READ_WRITE_TOKEN;
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_teststore_secret";
+  globalThis.fetch = ((url: unknown, init: RequestInit = {}) => fake(String(url), init)) as typeof fetch;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = fetch;
+    if (before === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = before;
+  }
+}
+
+test("blob store: every call gives up within its time limit", { timeout: 10_000 }, async () => {
+  await withFetch(
+    async () => { throw new TypeError("fetch failed"); },
+    async () => {
+      const blob = blobPictures({ callMs: 100, removeRoomMs: 100 });
+      const path = `sync/${keys.room}/${id}`;
+      const started = Date.now();
+      await assert.rejects(blob.put(path, new Uint8Array([1])), { name: "TimeoutError" });
+      await assert.rejects(blob.remove(path), { name: "TimeoutError" });
+      await assert.rejects(blob.removeRoom(keys.room), { name: "TimeoutError" });
+      assert.ok(Date.now() - started < 3000);
+    },
+  );
+  // Downloads aren't retried by the SDK; a request that never answers must still be dropped.
+  const alive = setInterval(() => undefined, 1000);
+  try {
+    await withFetch(
+      (_url, init) => new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason))),
+      async () => {
+        await assert.rejects(blobPictures({ callMs: 100 }).get(`sync/${keys.room}/${id}`), { name: "TimeoutError" });
+      },
+    );
+  } finally {
+    clearInterval(alive);
+  }
+});
+
+test("blob store: removing a room follows the cursor, under one shared time limit", async () => {
+  const prefix = `sync/${keys.room}/`;
+  const blob = (n: number) => ({ url: `https://teststore.private.blob.vercel-storage.com/${prefix}${n}`, pathname: `${prefix}${n}`, size: 1, uploadedAt: new Date(0).toISOString() });
+  const lists: URLSearchParams[] = [];
+  const deleted: string[][] = [];
+  const signals = new Set<unknown>();
+  await withFetch(
+    async (url, init) => {
+      signals.add(init.signal);
+      if (url.includes("/delete")) {
+        deleted.push((JSON.parse(String(init.body)) as { urls: string[] }).urls);
+        return Response.json({});
+      }
+      lists.push(new URL(url).searchParams);
+      const page = lists.length === 1 ? { blobs: [blob(1), blob(2)], hasMore: true, cursor: "next" } : { blobs: [blob(3)], hasMore: false };
+      return Response.json(page);
+    },
+    async () => {
+      await blobPictures().removeRoom(keys.room);
+    },
+  );
+  assert.deepEqual(lists.map((q) => [q.get("prefix"), q.get("cursor")]), [[prefix, null], [prefix, "next"]]);
+  assert.deepEqual(deleted, [[blob(1).url, blob(2).url], [blob(3).url]]);
+  assert.equal(signals.size, 1);
+  assert.ok([...signals][0] instanceof AbortSignal);
+});
+
+test("blob store: a missing picture is null, a found one is its bytes, anything else throws", async () => {
+  const get = () => blobPictures().get(`sync/${keys.room}/${id}`);
+  await withFetch(async () => new Response(null, { status: 404 }), async () => assert.equal(await get(), null));
+  await withFetch(async () => new Response(new Uint8Array([4, 5])), async () => assert.deepEqual(await get(), new Uint8Array([4, 5])));
+  await withFetch(async () => new Response(null, { status: 500 }), async () => { await assert.rejects(get()); });
+});
+
+// ---- Failure handling ----
+
+test("picture route: a timed-out upload deletes what may have landed, other failures don't", async () => {
+  const rooms = await withRooms(keys);
+  const path = `sync/${keys.room}/${id}`;
+  for (const [error, removed] of [[new DOMException("slow", "TimeoutError"), [path]], [new Error("down"), []]] as const) {
+    const calls: string[] = [];
+    const pictures: PictureStore = {
+      ...broken,
+      put: async () => { throw error; },
+      // A failing cleanup changes nothing.
+      remove: async (p) => { calls.push(p); throw new Error("still down"); },
+    };
+    assert.equal((await handlePicture(rooms, pictures, req("PUT"))).status, 503);
+    assert.deepEqual(calls, removed);
+    assert.equal(await rooms.addBytes(keys.room, 0), 0);
+  }
+});
+
+test("picture route: once a picture is stored its bytes stay counted, whatever fails next", async () => {
+  // The "is the room still there" check fails: the picture is stored, so it's a success.
+  const rooms = await withRooms(keys);
+  let reads = 0;
+  const flaky: LiveStore = { ...rooms, tokenHash: async (room) => { if (++reads > 1) throw new Error("redis down"); return rooms.tokenHash(room); } };
+  assert.equal((await handlePicture(flaky, memoryPictures(), req("PUT"))).status, 204);
+  assert.equal(await rooms.addBytes(keys.room, 0), 3);
+
+  // Sync was stopped mid-upload and the cleanup fails.
+  const stopped = await withRooms(keys);
+  const pictures: PictureStore = { ...broken, put: async () => { await stopped.delete(keys.room, hashToken(keys.writeToken)); } };
+  assert.equal((await handlePicture(stopped, pictures, req("PUT"))).status, 404);
+  assert.equal(await stopped.addBytes(keys.room, 0), 3);
+});
+
+test("stop sync over the rate limit deletes nothing", async () => {
+  const rooms = await withRooms(keys);
+  const pictures = memoryPictures();
+  await handlePicture(rooms, pictures, req("PUT"));
+  const stop = (address: string, p: PictureStore = pictures) =>
+    handleSync(rooms, p, { method: "DELETE", room: keys.room, have: null, authorization: `Bearer ${keys.writeToken}`, body: async () => null, address });
+  for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) await rooms.hit("x");
+  assert.equal((await stop("x")).status, 429);
+  assert.notEqual(await pictures.get(`sync/${keys.room}/${id}`), null);
+  assert.equal(await rooms.addBytes(keys.room, 0), 3);
+
+  assert.deepEqual(await stop("y", broken), { status: 503, json: { error: "Couldn't delete your synced pictures. Try stopping sync again." } });
+  assert.notEqual(await rooms.tokenHash(keys.room), null);
+  assert.equal((await stop("y")).status, 204);
+  assert.equal(await pictures.get(`sync/${keys.room}/${id}`), null);
+  assert.equal((await stop("y")).status, 404);
 });

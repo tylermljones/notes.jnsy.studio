@@ -59,7 +59,7 @@ export interface LiveStore {
   hit(address: string): Promise<number>;
   /** The room's token hash (null = no such room), without reading its blob. */
   tokenHash(room: string): Promise<string | null>;
-  /** Add to the running total of the room's picture bytes and return it. `n` may be 0 or negative. */
+  /** Add to the running total of the room's picture bytes and return it. `n` may be 0 or negative; the total stops at 0. */
   addBytes(room: string, n: number): Promise<number>;
   clearBytes(room: string): Promise<void>;
   /** Close any connection (tests). */
@@ -110,7 +110,7 @@ export function memoryStore(now = () => Date.now()): LiveStore {
       return live(room)?.tokenHash ?? null;
     },
     async addBytes(room, n) {
-      const total = (bytes.get(room) ?? 0) + n;
+      const total = Math.max(0, (bytes.get(room) ?? 0) + n);
       bytes.set(room, total);
       return total;
     },
@@ -135,6 +135,12 @@ return {1, v + 1}`;
 const DELETE_SCRIPT = `
 if redis.call('HGET', KEYS[1], 'w') == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0`;
+
+// Add and floor at 0 in one step: a rollback can land after the count was cleared.
+const ADD_SCRIPT = `
+local t = redis.call('INCRBY', KEYS[1], ARGV[1])
+if t < 0 then redis.call('SET', KEYS[1], 0) return 0 end
+return t`;
 
 type Call = (command: string[]) => Promise<unknown>;
 
@@ -166,7 +172,7 @@ function redisStore(call: Call, prefix: string): LiveStore {
       return (await call(["HGET", key(room), "w"])) as string | null;
     },
     async addBytes(room, n) {
-      return Number(await call(["INCRBY", `${prefix}:bytes:${room}`, String(n)]));
+      return Number(await call(["EVAL", ADD_SCRIPT, "1", `${prefix}:bytes:${room}`, String(n)]));
     },
     async clearBytes(room) {
       await call(["DEL", `${prefix}:bytes:${room}`]);
@@ -247,7 +253,13 @@ export type LiveResponse = { status: number; json?: unknown };
 
 const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
 
-export async function handleLive(store: LiveStore | null, req: LiveRequest, limits: RoomLimits = LIVE_LIMITS): Promise<LiveResponse> {
+export async function handleLive(
+  store: LiveStore | null,
+  req: LiveRequest,
+  limits: RoomLimits = LIVE_LIMITS,
+  /** Runs before a DELETE, once the request is within the rate limit. An answer refuses it and keeps the room. */
+  beforeDelete?: () => Promise<LiveResponse | null>,
+): Promise<LiveResponse> {
   if (!store) return { status: 503, json: { error: limits.messages.notSetUp } };
   if (!ROOM_RE.test(req.room)) return { status: 404, json: { error: "No such room." } };
   if ((await store.hit(req.address)) > RATE_LIMIT_PER_MINUTE) return { status: 429, json: { error: "Too many requests. Wait a minute." } };
@@ -284,7 +296,9 @@ export async function handleLive(store: LiveStore | null, req: LiveRequest, limi
   }
 
   if (req.method === "DELETE") {
-    return (await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: limits.messages.nothingToStop } };
+    const refused = await beforeDelete?.();
+    if (refused) return refused;
+    return(await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: limits.messages.nothingToStop } };
   }
 
   return { status: 405, json: { error: "Method not allowed." } };
