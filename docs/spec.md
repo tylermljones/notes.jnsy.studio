@@ -23,7 +23,7 @@ Tyler first. Anyone else using the app is welcome to it, but nothing here is bui
 ## Decisions to sign off
 
 1. **One link for the whole library**, not one per journal. A new journal started on the phone must reach the computer without setting anything up again.
-2. **Text only first, pictures later.** Names, briefs, notes, links, asset lists, audit notes, reflections, groups and ordering sync. Uploaded files, pictures, audio and video stay on the device they were added on (they're too heavy for a phone connection and the server's size limit). A synced item that has a file elsewhere shows "File is on your other device". Pictures are planned as a later, separate milestone (Milestone 6 in the roadmap): a shrunk, encrypted copy of each picture so the other device can show it. Audio, video and PDFs stay on their own device.
+2. **Text, plus smaller copies of pictures.** Names, briefs, notes, links, asset lists, audit notes, reflections, groups and ordering sync. Pictures sync as shrunk, encrypted copies (Milestone 6), so the other device can show them. Originals, audio, video, PDFs and other files stay on the device they were added on (they're too heavy for a phone connection and the server's size limit). A synced item with no copy to show says "File is on your other device" or shows a placeholder.
 3. **Reuse the existing live link design.** The key sits after the `#`, the server only holds an encrypted copy, and it can't read your journals. The current code only carries audio notes, so the sync part needs generalising to carry journals.
 4. **Encrypted, in the Redis we already use.** No new database and no login. The server holds only a scrambled copy.
 5. **Journal sync never expires and has a bigger size cap.** Audio-note links keep their 90 days and 256 KB. Journal rooms stay until you stop sync, and the cap is raised (to about 2 MB of encrypted text, which is about 1.5 MB of journal text) so a text library fits.
@@ -39,7 +39,7 @@ Sketch names, settings and layer names sync like other journal text. The layer a
 ## Out of scope
 
 - Accounts, sign-in, or sharing a journal with other people.
-- Syncing audio, video or PDFs, and (until Milestone 6) pictures. That includes voice sketch audio.
+- Syncing audio, video or PDFs, including voice sketch audio. Full-size original pictures don't sync either, only the smaller copies.
 - Exporting voice sketch stems or MIDI to a DAW, and editing inside a layer (trimming, fades, effects, pitch correction).
 - Syncing into the jnsy.studio `learning-journal.md` or blog posts. That's a separate project.
 - Notifications, search, or editing history.

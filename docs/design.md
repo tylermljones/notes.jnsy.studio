@@ -44,7 +44,7 @@ The base is the copy both sides last agreed on, saved with the sync state. This 
 
 ## Milestone 6: pictures
 
-Status: signed off 2026-12-22 (Vercel Blob and the `@vercel/blob` dependency).
+Status: signed off 2026-12-22 (Vercel Blob and the `@vercel/blob` dependency). Built. The tests use an in-memory store, so a real Blob store still needs trying on the live site.
 
 Goal: a synced device shows a smaller copy of each picture instead of "File is on your other device". Originals never leave the device they were added on. Audio, video and PDFs still don't sync.
 
@@ -60,26 +60,31 @@ Pictures go in Vercel Blob (file storage from the company that already hosts the
 
 A shrunk picture should be about 250 KB (an estimate, to be measured), so 1 GB holds roughly 4,000. Limits are from [Vercel's pricing page](https://vercel.com/docs/vercel-blob/usage-and-pricing), checked 2026-12-22.
 
-This needs one new dependency, `@vercel/blob`, and a private Blob store created in the Vercel dashboard and connected to the project.
+This needs one new dependency, `@vercel/blob`, and a private Blob store connected to the Vercel project (setup steps are in the [README](../README.md#journal-sync)).
 
 ### How it works
 
 | Part | Where | Job |
 | --- | --- | --- |
-| Shrink | `src/lib/pictureShrink.ts` (new) | Longest side 1600 px, saved as JPEG. Animated pictures become a still. A picture the browser can't read (often iPhone HEIC files opened on Windows) is skipped and keeps the placeholder. |
+| Which pictures | `src/lib/pictures.ts` (pure) | Lists a journal's pictures, holds the size limits and names the downloaded copies. |
+| Shrink | `src/lib/pictureShrink.ts` | Longest side 1600 px, saved as JPEG at quality 0.8 (0.6 if it's still too big), with white behind any transparency. Animated pictures become a still. A picture the browser can't read (often iPhone HEIC files opened on Windows) is skipped, keeps the placeholder and isn't retried. |
 | Encrypt | `src/lib/live.ts` | Same XChaCha20 encryption as text, with its own key made from the sync key. |
-| API route | `src/app/api/sync/[room]/picture/[id]/route.ts` (new) | Upload and download through our own site, so the security headers don't change. Needs the link's write token and an existing room. |
-| Picture sync | `src/lib/pictureSync.ts` (new) | Uploads pictures in the background, including ones added before. Downloads a picture when its journal is opened, then keeps it for offline use. |
+| API route | `src/app/api/sync/[room]/picture/[id]/route.ts`, rules in `src/lib/pictureServer.ts` | Upload and download through our own site, so the security headers don't change. Needs the link's write token and an existing room, for downloads too. |
+| Picture sync | `src/lib/pictureSync.ts` | Uploads and downloads, described below. |
+| Screen | `useSyncedPicture.ts`, `OtherDevicePicture.tsx`, `MediaBoard.tsx` | Shows the copy where the original is elsewhere. |
 
 - **Which pictures:** taste and release images, link preview pictures, and assets, drafts and finals that are image files.
-- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced file gets a new name.
+- **Uploading:** after each successful text sync, one picture at a time, including ones added before sync was on. What has been sent is remembered in the browser (`picturesSent.ts`), so it isn't sent again.
+- **Downloading:** when its journal is opened, two at a time, then kept for offline use. If the other device hasn't uploaded it yet, it's asked for again after about 5, 20 and 60 seconds, then the next time the journal is opened.
+- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced draft or final gets a new name, so the old copy isn't shown.
 - **Downloaded copies are kept apart from originals.** They never overwrite one, and `.journal` export leaves them out.
-- **Stopping sync** deletes every picture for that room, then the text. If either fails, sync stays on so you can try again.
-- **If storage is full or switched off,** text sync carries on and the sync menu says pictures can't sync right now.
+- **Stopping sync** deletes every picture for that room on the server, then the text. If either fails, sync stays on so you can try again. A link that has stored no pictures skips the picture step, so a storage problem can't block it.
+- **Rate limit:** 60 picture requests a minute per address, counted apart from text sync so a big first upload can't stall it. After being refused, the app waits a minute.
+- **If storage is full, switched off or not set up,** text sync carries on and the sync menu says pictures can't sync right now. Uploads try again after 5 minutes.
 
 ### Limits and risks
 
-- Upload cap of 1 MB per picture and 200 MB per sync link.
+- Upload cap of 1 MB per picture and 200 MB per sync link. Sending a picture again counts again, so the total can read high.
 - Anyone can make a sync link on the live site, so a stranger could fill the free storage. On the free plan the damage is that pictures stop syncing for 30 days. Nothing is billed and text is unaffected.
 - A picture deleted from a journal stays in storage (encrypted) until sync is stopped. Deleting it safely is fiddly, because an edit on the other device can bring the item back.
 - More than 2,000 pictures in one month, say from a very large first upload, would hit the upload limit.
@@ -184,3 +189,4 @@ Needs checking on a real phone: `camera=()` blocks the camera for the whole site
 - 2026-12-22: Voice sketch rework after Tyler tried it. The loop length is always bars x BPM and the click is only a sound that can change any time. The "press Stop to set the length" mode, the per-layer nudge and "Use as draft" are gone (this replaces the delay correction decision above: there is no nudge, only the automatic latency estimate). Each card gets a notes box, and a new card copies the last card's tempo and click. Why: the length rule was confusing with the click off, the click locked after the first layer, and Tyler would rather bring the demo into step 3 himself. Song sections stay one card each rather than sections inside one sketch, to keep the saved data and sync unchanged. Revisit if playing sections end to end is wanted.
 - 2026-12-22: Header is now `microphone=(self)`, and the camera stays blocked (`camera=()`). Why: only this site's own pages need the mic, and nothing needs the camera except the join box, which is flagged above.
 - 2026-12-22: Pressing Stop mid-pass saves the take as "Layer N (cut short)" instead of discarding it. Why: a take must never be lost. Takes under 0.1 s are dropped, and Stop during the count-in saves nothing (nothing was sung yet).
+- 2026-12-22: Picture requests have their own rate limit, and downloads go two at a time. Why: a full board or a big first upload would otherwise run into the limit or stall text sync.
