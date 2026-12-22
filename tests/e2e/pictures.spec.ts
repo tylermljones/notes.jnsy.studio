@@ -122,6 +122,8 @@ test("pictures show on a second device as smaller copies, and stay after sync st
   }
 
   // Stopping removes the server copies. B keeps the ones it already has.
+  // B waits on the start screen: the "stopped" notice isn't saved, so a reload after B hears it would lose it.
+  await b.goto("/");
   await a.goto("/");
   a.once("dialog", (d) => void d.accept());
   await a.getByRole("button", { name: "Stop sync" }).click();
@@ -129,7 +131,6 @@ test("pictures show on a second device as smaller copies, and stay after sync st
   const gone = await a.request.get(sent[0].url, { headers: { authorization: sent[0].authorization } });
   expect(gone.status()).toBe(404);
 
-  await b.goto("/");
   await expect(b.getByText(/Sync was stopped/)).toBeVisible({ timeout: 15_000 });
   await b.locator(".journal-open").first().click();
   await expect(mood).toHaveCount(2);
@@ -174,6 +175,63 @@ test("a final replaced on the other device shows their picture, not the old loca
 
   // 1600 wide is the synced copy. The old file on B is 2000 wide.
   await expectSyncedCopy(release.getByRole("img", { name: "Final: theirs.png" }));
+
+  await a.goto("/");
+  a.once("dialog", (d) => void d.accept());
+  await a.getByRole("button", { name: "Stop sync" }).click();
+  await expect(a.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 15_000 });
+  for (const e of errors) expect(e).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
+
+test("a replaced picture draft survives a reload and reaches the other device; other files say where they are", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctxA = await device(browser, "pictures-3a");
+  const ctxB = await device(browser, "pictures-3b");
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  const errors = [a, b].map(watchErrors);
+  await prep(a);
+  await prep(b);
+
+  await a.goto("/");
+  await a.getByRole("button", { name: "New journal" }).click();
+  await a.getByLabel("Journal name").fill("Redraft journal");
+  await a.getByRole("radio", { name: /Visual/ }).check();
+  await a.getByRole("button", { name: "Create journal" }).click();
+  const draft = a.locator("#stage-draft");
+  await draft.getByTestId("draft-file-input").setInputFiles(await bigPng(a, "first.png", 10));
+  await expect(draft.getByText("first.png")).toBeVisible();
+  a.once("dialog", (d) => void d.accept());
+  const chooser = a.waitForEvent("filechooser");
+  await draft.getByRole("button", { name: "Replace" }).click();
+  await (await chooser).setFiles(await bigPng(a, "second.png", 200));
+  await expect(draft.getByText("second.png")).toBeVisible();
+  await a.locator("#stage-release").getByTestId("final-file-input").setInputFiles({ name: "poster.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  await expect(a.locator("#stage-release .file-name")).toHaveText("poster.pdf");
+  await a.waitForTimeout(800); // debounced save
+
+  await a.reload();
+  await a.locator(".journal-open").first().click();
+  await a.locator("#stage-release").getByRole("button", { name: "Draft" }).click();
+  await expect(a.locator("#stage-release").getByRole("img", { name: "Draft: second.png" })).toBeVisible();
+
+  await a.goto("/");
+  await a.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(a.getByTestId("sync-status")).toContainText("Synced", { timeout: 15_000 });
+  const link = await a.getByLabel("Private sync link").inputValue();
+
+  await b.goto(link);
+  await b.getByRole("button", { name: "Join sync" }).click();
+  await b.locator(".journal-open").first().click({ timeout: 15_000 });
+  await expectSyncedCopy(b.locator("#stage-draft").getByRole("img", { name: "Draft: second.png" }));
+
+  const release = b.locator("#stage-release");
+  // A PDF final can't be shown here.
+  await expect(release.locator(".release-view")).toHaveText("File is on your other device");
+  await release.getByRole("button", { name: "Draft" }).click();
+  await expectSyncedCopy(release.getByRole("img", { name: "Draft: second.png" }));
 
   await a.goto("/");
   a.once("dialog", (d) => void d.accept());

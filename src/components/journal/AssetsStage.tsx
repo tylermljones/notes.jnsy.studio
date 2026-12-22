@@ -52,6 +52,15 @@ export function AssetsStage({ journal, update }: AudioStageProps) {
     update((j) => ({ ...j, assets: j.assets.filter((x) => x.id !== a.id) }));
   };
 
+  const elsewhereFile = (a: Asset) => {
+    const picture = pictureElsewhere(journal, `asset/${a.id}`);
+    return picture ? (
+      <OtherDevicePicture journalId={journal.id} slot={picture.slot} version={picture.version} alt={a.name || a.fileName || "Asset"} fallback={ELSEWHERE} />
+    ) : (
+      ELSEWHERE
+    );
+  };
+
   const attach = async (id: string, file: File) => {
     setMessage(null);
     try {
@@ -87,12 +96,7 @@ export function AssetsStage({ journal, update }: AudioStageProps) {
                 {a.hasFile ? (
                   <span>
                     {a.fileName ?? "file attached"}
-                    {a.fileElsewhere &&
-                      (pictureElsewhere(journal, `asset/${a.id}`) ? (
-                        <OtherDevicePicture journalId={journal.id} slot={`asset/${a.id}`} version="" alt={a.name || a.fileName || "Asset"} fallback={ELSEWHERE} />
-                      ) : (
-                        ELSEWHERE
-                      ))}
+                    {a.fileElsewhere && elsewhereFile(a)}
                   </span>
                 ) : (
                   <label className="link attach">

@@ -132,6 +132,9 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
   const f = journal.final;
   const draftPicture = pictureElsewhere(journal, "draft");
   const finalPicture = pictureElsewhere(journal, "final");
+  const shown = which === "final" ? f : journal.draft;
+  const shownPicture = which === "final" ? finalPicture : draftPicture;
+  const elsewhere = <p className="muted">File is on your other device</p>;
 
   return (
     <div className="stage-body">
@@ -183,7 +186,7 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
       {message && <p className="error" role="alert">{message}</p>}
 
       <div className="ab" role="group" aria-label="Draft or final">
-        <button type="button" className="ab-opt" aria-pressed={which === "draft"} disabled={tools.waveformAudit ? !musicReady : !draftBlob && !draftPicture} onClick={() => choose("draft")}>
+        <button type="button" className="ab-opt" aria-pressed={which === "draft"} disabled={tools.waveformAudit ? !musicReady : !draftBlob && !journal.draft?.fileElsewhere} onClick={() => choose("draft")}>
           Draft
         </button>
         <button type="button" className="ab-opt" aria-pressed={which === "final"} disabled={!f || (tools.waveformAudit && !musicReady)} onClick={() => choose("final")}>
@@ -208,16 +211,23 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
           {describeLevel(diff)}. The two are played at the same loudness, so you hear the difference in sound, not volume.
         </p>
       )}
-      {!tools.waveformAudit && (
+      {(!tools.waveformAudit || shown?.fileElsewhere) && (
         <div className="release-view">
-          {which === "final" && f && finalBlob && <Preview blob={finalBlob} label="Final" name={f.name} type={f.type} />}
-          {which === "draft" && journal.draft && draftBlob && <Preview blob={draftBlob} label="Draft" name={journal.draft.name} type={journal.draft.type} />}
-          {which === "final" && f && finalPicture && (
-            <OtherDevicePicture journalId={journal.id} slot="final" version={finalPicture.version} alt={`Final: ${f.name}`} />
-          )}
-          {which === "draft" && journal.draft && draftPicture && (
-            <OtherDevicePicture journalId={journal.id} slot="draft" version={draftPicture.version} alt={`Draft: ${journal.draft.name}`} />
-          )}
+          {!tools.waveformAudit && which === "final" && f && finalBlob && <Preview blob={finalBlob} label="Final" name={f.name} type={f.type} />}
+          {!tools.waveformAudit && which === "draft" && journal.draft && draftBlob && <Preview blob={draftBlob} label="Draft" name={journal.draft.name} type={journal.draft.type} />}
+          {shown?.fileElsewhere &&
+            (shownPicture ? (
+              <OtherDevicePicture
+                key={which}
+                journalId={journal.id}
+                slot={which}
+                version={shownPicture.version}
+                alt={`${which === "final" ? "Final" : "Draft"}: ${shown.name}`}
+                fallback={elsewhere}
+              />
+            ) : (
+              elsewhere
+            ))}
         </div>
       )}
 

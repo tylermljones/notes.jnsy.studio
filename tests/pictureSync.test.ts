@@ -357,6 +357,18 @@ test("after 'too many requests' downloads pause for a minute", async () => {
   assert.equal(await (await fetchPicture(key, b, f.ports))!.text(), "b");
 });
 
+test("an upload has a time limit, so a stalled one doesn't stop picture sync for good", async () => {
+  const f = fake([ref("taste/a")]);
+  const serve = f.ports.fetch;
+  let signal: AbortSignal | null | undefined;
+  f.ports.fetch = async (input, init) => {
+    signal = init?.signal;
+    return serve(input, init);
+  };
+  await createUploader(f.ports)(newSyncKey());
+  assert.ok(signal instanceof AbortSignal);
+});
+
 test("a download has a time limit, so a stalled one gives up its place in the queue", async () => {
   const key = newSyncKey();
   const f = fake();

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleLive, hashToken, memoryStore, RATE_LIMIT_PER_MINUTE, storeFromEnv, SYNC_LIMITS, type LiveStore } from "../src/lib/liveServer.ts";
-import { blobPictures, deleteRoomPictures, handlePicture, handleSync,memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
+import { blobPictures, deleteRoomPictures, handlePicture, handleSync, memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
 import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES } from "../src/lib/pictures.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
@@ -174,6 +174,38 @@ test("picture store choice, and memory stores shared between routes", () => {
   assert.notEqual(memoryStore(), memoryStore());
 });
 
+test("stop sync: a picture that lands while the room is being stopped is swept up", async () => {
+  const path = `sync/${keys.room}/${id}`;
+  const stopRequest = (): Parameters<typeof handleSync>[2] => ({ method: "DELETE", room: keys.room, have: null, authorization: `Bearer ${keys.writeToken}`, body: async () => null, address: `a${address++}` });
+  const rooms = await withRooms(keys);
+  const inner = memoryPictures();
+  await handlePicture(rooms, inner, req("PUT", { id: "q".repeat(22) }));
+  // The late upload arrives after the pictures are deleted, while the room is still there.
+  let sweeps = 0;
+  const late: PictureStore = {
+    ...inner,
+    removeRoom: async (room) => {
+      await inner.removeRoom(room);
+      if (++sweeps === 1) assert.equal((await handlePicture(rooms, inner, req("PUT"))).status, 204);
+    },
+  };
+  assert.equal((await handleSync(rooms, late, stopRequest())).status, 204);
+  assert.equal(await inner.get(path), null);
+  assert.equal(await rooms.addBytes(keys.room, 0), 0);
+  assert.equal(sweeps, 2);
+
+  // The sweep is best effort: sync is already stopped, so a failure doesn't change the answer.
+  const flaky = await withRooms(keys);
+  await handlePicture(flaky, inner, req("PUT"));
+  let calls = 0;
+  const failsSecond: PictureStore = { ...inner, removeRoom: async () => { if (++calls > 1) throw new Error("blob down"); } };
+  assert.equal((await handleSync(flaky, failsSecond, stopRequest())).status, 204);
+  assert.equal(calls, 2);
+
+  // A room with no pictures never touches the picture store.
+  assert.equal((await handleSync(await withRooms(keys), broken, stopRequest())).status, 204);
+});
+
 // ---- The Blob store, against a stubbed network ----
 
 /** Runs `fn` with fake Blob credentials and `fake` in place of fetch. */
@@ -249,6 +281,8 @@ test("blob store: a missing picture is null, a found one is its bytes, anything 
   const get = () => blobPictures().get(`sync/${keys.room}/${id}`);
   await withFetch(async () => new Response(null, { status: 404 }), async () => assert.equal(await get(), null));
   await withFetch(async () => new Response(new Uint8Array([4, 5])), async () => assert.deepEqual(await get(), new Uint8Array([4, 5])));
+  // Past the CDN cache, so a picture uploaded just after a miss is found.
+  await withFetch(async (url) => new Response(null, { status: new URL(url).searchParams.get("cache") === "0" ? 404 : 500 }), async () => assert.equal(await get(), null));
   await withFetch(async () => new Response(null, { status: 500 }), async () => { await assert.rejects(get()); });
 });
 

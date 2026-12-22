@@ -30,7 +30,7 @@ export function memoryPictures(): PictureStore {
       files.delete(path);
     },
     async removeRoom(room) {
-      for(const path of files.keys()) if (path.startsWith(roomPrefix(room))) files.delete(path);
+      for (const path of files.keys()) if (path.startsWith(roomPrefix(room))) files.delete(path);
     },
   };
 }
@@ -46,7 +46,8 @@ export function blobPictures({ callMs = 15_000, removeRoomMs = 30_000 } = {}): P
       await put(path, Buffer.from(bytes), { access: "private", allowOverwrite: true, contentType: "application/octet-stream", abortSignal: limit() });
     },
     async get(path) {
-      const found = await get(path, { access: "private", abortSignal: limit() });
+      // Past the CDN cache, or a picture uploaded just after a miss stays "not found" for a while.
+      const found = await get(path, { access: "private", useCache: false, abortSignal: limit() });
       if (!found || found.statusCode !== 200) return null;
       return new Uint8Array(await new Response(found.stream).arrayBuffer());
     },
@@ -171,11 +172,23 @@ export async function deleteRoomPictures(rooms: LiveStore, pictures: PictureStor
 }
 
 /** Journal sync requests. Stopping sync takes the pictures with it, and first, so a failure can be retried while the room still exists. */
-export function handleSync(rooms: LiveStore | null, pictures: PictureStore | null, req: LiveRequest): Promise<LiveResponse> {
-  return handleLive(rooms, req, SYNC_LIMITS, async () =>
+export async function handleSync(rooms: LiveStore | null, pictures: PictureStore | null, req: LiveRequest): Promise<LiveResponse> {
+  let hadPictures = false;
+  const res = await handleLive(rooms, req, SYNC_LIMITS, async () => {
     // handleLive only gets here with a store.
-    (await deleteRoomPictures(rooms!, pictures, req.room, req.authorization))
+    hadPictures = (await rooms!.addBytes(req.room, 0)) > 0;
+    return (await deleteRoomPictures(rooms!, pictures, req.room, req.authorization))
       ? null
-      : { status: 503, json: { error: "Couldn't delete your synced pictures. Try stopping sync again." } },
-  );
+      : { status: 503, json: { error: "Couldn't delete your synced pictures. Try stopping sync again." } };
+  });
+  // An upload can land between deleting the pictures and deleting the room, so look once more.
+  if (req.method === "DELETE" && res.status === 204 && pictures && hadPictures) {
+    try {
+      await pictures.removeRoom(req.room);
+      await rooms!.clearBytes(req.room);
+    } catch {
+      // Sync is already stopped. Nothing to retry from.
+    }
+  }
+  return res;
 }

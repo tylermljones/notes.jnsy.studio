@@ -181,6 +181,16 @@ test("resolve leaves a file marked elsewhere when this device only had the words
   assert.equal(out.taste[0].fileElsewhere, true);
 });
 
+test("resolve leaves an asset elsewhere when the other device attached a different file to it", () => {
+  const mine = { id: "a1", name: "Hero", kind: "", why: "", hasFile: true, fileName: "mine.png", createdAt: 1 };
+  const local: Journal = { ...textOnly(), assets: [mine] };
+  const merged: Journal = { ...local, assets: [{ ...mine, fileName: "theirs.png", fileElsewhere: true }] };
+  assert.equal(resolve(merged, local).assets[0].fileElsewhere, true);
+  // The same file is still recognised as held here.
+  const same: Journal = { ...local, assets: [{ ...mine, fileElsewhere: true }] };
+  assert.equal(resolve(same, local).assets[0].fileElsewhere, undefined);
+});
+
 // Merge-on-save: `stored` is behind the screen for anything this tab has only just added.
 const savedOver = (loaded: Journal, local: Journal) => mergeJournalCopies(loaded, local, { ...loaded, reflection: "from elsewhere", updatedAt: 20 });
 const blank = (): Journal => ({ ...newJournal("j", "visual", 1), id: "j1" });

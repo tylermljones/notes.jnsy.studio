@@ -298,7 +298,7 @@ export async function handleLive(
   if (req.method === "DELETE") {
     const refused = await beforeDelete?.();
     if (refused) return refused;
-    return(await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: limits.messages.nothingToStop } };
+    return (await store.delete(req.room, tokenHash)) ? { status: 204 } : { status: 404, json: { error: limits.messages.nothingToStop } };
   }
 
   return { status: 405, json: { error: "Method not allowed." } };

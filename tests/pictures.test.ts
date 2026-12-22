@@ -22,8 +22,9 @@ test("picturesIn: one ref for each kind of picture", () => {
     ref("taste/a", "", false),
     ref("taste/b", "", true),
     ref("release/c", "", true),
-    ref("asset/d", "", false),
-    ref("asset/e", "", true),
+    // Assets are named by file, so two devices' different files never share a stored copy.
+    ref("asset/d", "Cover.JPEG", false),
+    ref("asset/e", "shot.heic", true),
     ref("draft", "111", false),
     ref("final", "222", true),
   ]);
@@ -68,6 +69,16 @@ test("pictureId: stable, 22 characters, changes with key, journal, slot and vers
   assert.notEqual(pictureId(keys, { ...ref, journalId: "j2" }), id);
   assert.notEqual(pictureId(keys, { ...ref, slot: "draft" }), id);
   assert.notEqual(pictureId(keys, { ...ref, version: "2" }), id); // a replaced file gets a new name
+});
+
+// Fixed answers. If these change, the other device can no longer find or open pictures already stored.
+test("pictureId and encryptPicture: fixed test vectors", () => {
+  const keys = syncKeys("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"); // bytes 0 to 31
+  assert.equal(keys.room, "rv3jqybmynHT3T6sgAba9g");
+  const id = pictureId(keys, { journalId: "j1", slot: "final", version: "1" });
+  assert.equal(id, "qQsx2yNNlyawufLLH_2Dww");
+  const sealed = encryptPicture(new TextEncoder().encode("picture"), keys, id, new Uint8Array(24).fill(7));
+  assert.equal(Buffer.from(sealed).toString("hex"), "0707070707070707070707070707070707070707070707076e1b2f8026728a185647d60e637ca08525e29751e9bfdc");
 });
 
 test("picture encryption: round trip; another id, key, room or tampering fails", () => {

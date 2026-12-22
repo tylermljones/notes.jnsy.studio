@@ -47,6 +47,14 @@ export async function addDraft(
   return { draft: refOf(file) };
 }
 
+/**
+ * Clean up after a draft has been replaced. A plain file is stored in the one `draft` slot, so the new
+ * file has already overwritten the old one there, and removing "the old draft" would delete the new one.
+ */
+export async function removeReplacedDraft(previous: Pick<Journal, "id" | "draft">, next: FileRef): Promise<void> {
+  if (previous.draft?.sessionId || (previous.draft && next.sessionId)) await removeDraft(previous);
+}
+
 /** Remove the stored draft, whichever way it was kept. */
 export async function removeDraft(journal: Pick<Journal, "id" | "draft">): Promise<void> {
   if (journal.draft?.sessionId) await deleteProject(journal.draft.sessionId);

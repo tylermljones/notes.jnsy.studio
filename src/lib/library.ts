@@ -95,7 +95,8 @@ const keepItem = (m: TasteItem, local: TasteItem[] | undefined): TasteItem => {
 };
 const keepAsset = (m: Asset, local: Asset[] | undefined): Asset => {
   const l = local?.find((x) => x.id === m.id);
-  if (!m.fileElsewhere || !l || l.fileElsewhere || !l.hasFile) return m;
+  // A different name means the other device attached its own file to the same asset.
+  if (!m.fileElsewhere || !l || l.fileElsewhere || !l.hasFile || l.fileName !== m.fileName) return m;
   const { fileElsewhere: _gone, ...rest } = m;
   return rest;
 };

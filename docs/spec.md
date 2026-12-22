@@ -49,6 +49,7 @@ Sketch names, settings and layer names sync like other journal text. The layer a
 - Unit tests: library merge keeps both versions on a same-field clash, takes one-sided edits, brings back a deleted-but-edited journal, and ignores files. Encryption round-trips, and the live test vectors still pass.
 - Browser test (Playwright, two browsers on one link): create a journal in one, see it in the other; edit the same brief in both while offline, reconnect, and see both versions kept.
 - Server test: the server only ever stores the room id, a token hash, a version and an encrypted blob. Library sizes over the limit are refused cleanly with a message, not lost.
+- Pictures: unit and browser tests show a smaller copy on the second device, only encrypted bytes leaving the first, and Stop sync removing them. Then a check on a real phone with a real Blob store on the live site, because the tests use an in-memory store.
 - By hand on Tyler's real phone: scan the QR code, see the journals, add an entry on the phone, see it on the home computer within about ten seconds.
 - The journal page is comfortable to write in on a phone-sized screen (checked at 375 px wide). Phone layout fixes needed for that are in scope.
 

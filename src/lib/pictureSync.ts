@@ -52,6 +52,7 @@ const pictureUrl = (room: string, id: string) => `/api/sync/${room}/picture/${id
 const BUSY_WAIT_MS = 60_000;
 /** After "storage is off or full". */
 const UNAVAILABLE_WAIT_MS = 5 * 60_000;
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 /**
  * Uploads every original that hasn't been sent, one at a time. Call it after each text sync.
@@ -101,6 +102,8 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
         method: "PUT",
         headers: { authorization: `Bearer ${keys.writeToken}`, "content-type": "application/octet-stream" },
         body: sealed as Uint8Array<ArrayBuffer>,
+        // A stalled upload would otherwise block every later run.
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
       });
       if (res.status === 204) {
         ports.done.add(id);

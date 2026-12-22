@@ -26,7 +26,8 @@ export function picturesIn(j: Journal): PictureRef[] {
   for (const [prefix, items] of [["taste", j.taste], ["release", j.releaseItems ?? []]] as const) {
     for (const t of items) if (t.kind === "image" || (t.kind === "link" && t.preview?.hasImage)) add(`${prefix}/${t.id}`, t.fileElsewhere);
   }
-  for (const a of j.assets) if (a.hasFile && PICTURE_NAME.test(a.fileName ?? "")) add(`asset/${a.id}`, a.fileElsewhere);
+  // Two devices can attach different files to the same asset, so the file name tells their copies apart.
+  for (const a of j.assets) if (a.hasFile && PICTURE_NAME.test(a.fileName ?? "")) add(`asset/${a.id}`, a.fileElsewhere, a.fileName);
   // A replaced draft or final keeps its slot, so the time it was added tells the two apart.
   for (const slot of ["draft", "final"] as const) {
     const f = j[slot];

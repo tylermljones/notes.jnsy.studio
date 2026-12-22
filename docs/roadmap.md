@@ -42,7 +42,7 @@ Tick a task only once it's verified, and write how.
 - [x] QR code next to the sync link, using the small `qrcode-generator` library (Tyler approved, 2026-12-22). Checked: `tests/qrCode.test.ts` (3 tests), a throwaway reader decoded the code back to the exact link, e2e shows it on and removes it on stop, screenshot looked at. Scanning with a real phone camera is still to do
 - [x] Join box for the installed app: paste a link or scan a QR code with the camera, both feeding the existing confirm panel; adds `jsqr` (Tyler asked for camera scan, 2026-12-22). Checked: `tests/qrScan.test.ts` (a generated code reads back to the exact link), `tests/syncLink.test.ts`, 2 new e2e tests (paste, bad link, camera opens with a fake camera, box gone once synced); `npm test` 182 pass, `npm run test:e2e` 56 pass. Scanning a real code with a real phone camera is still to do
 
-## Milestone 6: pictures (later, after Milestones 1 to 5 work)
+## Milestone 6: pictures
 
 [Design](design.md#milestone-6-pictures) signed off 2026-12-22.
 

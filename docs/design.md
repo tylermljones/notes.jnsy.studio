@@ -76,9 +76,9 @@ This needs one new dependency, `@vercel/blob`, and a private Blob store connecte
 - **Which pictures:** taste and release images, link preview pictures, and assets, drafts and finals that are image files.
 - **Uploading:** after each successful text sync, one picture at a time, including ones added before sync was on. What has been sent is remembered in the browser (`picturesSent.ts`), so it isn't sent again.
 - **Downloading:** when its journal is opened, two at a time, then kept for offline use. If the other device hasn't uploaded it yet, it's asked for again after about 5, 20 and 60 seconds, then the next time the journal is opened.
-- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced draft or final gets a new name, so the old copy isn't shown.
+- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced draft or final gets a new name, so the old copy isn't shown. An asset's file name is part of its code too, so two devices attaching differently named files to one asset don't overwrite each other's copy.
 - **Downloaded copies are kept apart from originals.** They never overwrite one, and `.journal` export leaves them out.
-- **Stopping sync** deletes every picture for that room on the server, then the text. If either fails, sync stays on so you can try again. A link that has stored no pictures skips the picture step, so a storage problem can't block it.
+- **Stopping sync** deletes every picture for that room on the server, then the text. If either fails, sync stays on so you can try again. A link that has stored no pictures skips the picture step, so a storage problem can't block it. If the Blob store has been disconnected from the project, stopping sync still removes the text and leaves the encrypted pictures behind.
 - **Rate limit:** 60 picture requests a minute per address, counted apart from text sync so a big first upload can't stall it. After being refused, the app waits a minute.
 - **If storage is full, switched off or not set up,** text sync carries on and the sync menu says pictures can't sync right now. Uploads try again after 5 minutes.
 
