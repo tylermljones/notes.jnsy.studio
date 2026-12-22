@@ -1,6 +1,7 @@
 import { deleteProject, getDb } from "./db.ts";
 import { localChanged } from "./libraryEvents.ts";
 import { fileKey, type Journal, type JournalType, type StageId } from "./journal.ts";
+import { SYNCED_PREFIX } from "./pictures.ts";
 
 export type JournalSummary = {
   id: string;
@@ -111,13 +112,14 @@ export async function deleteFile(journalId: string, slot: string): Promise<void>
   await (await getDb()).delete("files", fileKey(journalId, slot));
 }
 
-/** Every stored file of a journal, by slot (`draft`, `taste/<id>` and so on). */
+/** Every file of a journal's own, by slot (`draft`, `taste/<id>` and so on). Downloaded picture copies are left out, so `.journal` export never includes them. */
 export async function listFiles(journalId: string): Promise<Map<string, Blob>> {
   const d = await getDb();
   const out = new Map<string, Blob>();
   let cursor = await d.transaction("files").store.openCursor(journalFileRange(journalId));
   while (cursor) {
-    out.set(cursor.key.slice(journalId.length + 1), cursor.value);
+    const slot = cursor.key.slice(journalId.length + 1);
+    if (!slot.startsWith(SYNCED_PREFIX)) out.set(slot, cursor.value);
     cursor = await cursor.continue();
   }
   return out;
