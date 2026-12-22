@@ -47,9 +47,10 @@ Tick a task only once it's verified, and write how.
 [Design](design.md#milestone-6-pictures) signed off 2026-12-22.
 
 - [x] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (design section in `docs/design.md`, approved by Tyler 2026-12-22)
-- [ ] Shrink and encrypt a picture on the device, upload it, with tests
-- [ ] Other device downloads, decrypts and shows it instead of "File is on your other device"
-- [ ] Stopping sync also deletes the stored pictures
+- [x] Shrink and encrypt a picture on the device, upload it, with tests (`tests/pictures.test.ts`, `tests/pictureSync.test.ts`, `tests/pictureServer.test.ts`; `npm test` 291 pass, 3 real-Redis tests skipped on the last run; in-memory picture store, 2026-12-22)
+- [x] Other device downloads, decrypts and shows it instead of "File is on your other device" (`tests/e2e/pictures.spec.ts`, two browsers, second-device screenshot looked at; `npm run test:e2e` 77 pass, 2026-12-22)
+- [x] Stopping sync also deletes the stored pictures (`tests/pictureServer.test.ts` and `tests/e2e/pictures.spec.ts`, in-memory store, 2026-12-22)
+- [ ] Tyler creates a private Blob store in Vercel, then checks on his real phone that pictures appear and go when sync stops (nothing has run against the real store yet)
 
 ## Milestone 7: installable app that opens offline
 
