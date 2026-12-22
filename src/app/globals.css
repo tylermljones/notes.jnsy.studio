@@ -332,6 +332,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .ab-opt:disabled { opacity: .4; cursor: default; }
 .release-view { min-height: 40px; }
 .release-img { max-width: 100%; max-height: 480px; border-radius: 2px; }
+/* A synced copy sitting where "File is on your other device" was. */
+.release-img.other-device { display: block; max-height: 240px; margin-top: 6px; }
+.asset-file > span { min-width: 0; }
 .taste-card video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 2px; }
 .taste-card audio { width: 100%; }
 .taste-card.wide { grid-column: span 2; }

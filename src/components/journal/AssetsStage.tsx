@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { newSketch, type Asset, type JournalType } from "@/lib/journal";
 import { deleteFile, putFile } from "@/lib/journalDb";
+import { OtherDevicePicture, pictureElsewhere } from "./OtherDevicePicture";
 import type { AudioStageProps } from "./stage";
 import { VoiceSketch } from "./VoiceSketch";
+
+const ELSEWHERE = <span className="muted"> · File is on your other device</span>;
 
 const KIND_HINTS: Record<JournalType, string> = {
   music: "drums, bass, vocal, synth, sample",
@@ -82,7 +85,15 @@ export function AssetsStage({ journal, update }: AudioStageProps) {
               </label>
               <div className="asset-file">
                 {a.hasFile ? (
-                  <span>{a.fileName ?? "file attached"}{a.fileElsewhere && <span className="muted"> · File is on your other device</span>}</span>
+                  <span>
+                    {a.fileName ?? "file attached"}
+                    {a.fileElsewhere &&
+                      (pictureElsewhere(journal, `asset/${a.id}`) ? (
+                        <OtherDevicePicture journalId={journal.id} slot={`asset/${a.id}`} version="" alt={a.name || a.fileName || "Asset"} fallback={ELSEWHERE} />
+                      ) : (
+                        ELSEWHERE
+                      ))}
+                  </span>
                 ) : (
                   <label className="link attach">
                     Attach a file

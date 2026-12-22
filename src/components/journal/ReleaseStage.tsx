@@ -9,6 +9,7 @@ import { toolsFor, type FileRef } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
 import { MediaBoard } from "./MediaBoard";
 import { NotesField } from "./NotesField";
+import { OtherDevicePicture, pictureElsewhere } from "./OtherDevicePicture";
 import type { AudioStageProps } from "./stage";
 import type { AudioSession } from "./useAudioSession";
 
@@ -125,6 +126,8 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
 
   const draftBlob = blobs.draft;
   const f = journal.final;
+  const draftPicture = pictureElsewhere(journal, "draft");
+  const finalPicture = pictureElsewhere(journal, "final");
 
   return (
     <div className="stage-body">
@@ -176,7 +179,7 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
       {message && <p className="error" role="alert">{message}</p>}
 
       <div className="ab" role="group" aria-label="Draft or final">
-        <button type="button" className="ab-opt" aria-pressed={which === "draft"} disabled={tools.waveformAudit ? !musicReady : !draftBlob} onClick={() => choose("draft")}>
+        <button type="button" className="ab-opt" aria-pressed={which === "draft"} disabled={tools.waveformAudit ? !musicReady : !draftBlob && !draftPicture} onClick={() => choose("draft")}>
           Draft
         </button>
         <button type="button" className="ab-opt" aria-pressed={which === "final"} disabled={!f || (tools.waveformAudit && !musicReady)} onClick={() => choose("final")}>
@@ -205,6 +208,12 @@ export function ReleaseStage({ journal, update, engine, session }: AudioStagePro
         <div className="release-view">
           {which === "final" && f && blobs.final && <Preview blob={blobs.final} label="Final" name={f.name} type={f.type} />}
           {which === "draft" && journal.draft && draftBlob && <Preview blob={draftBlob} label="Draft" name={journal.draft.name} type={journal.draft.type} />}
+          {which === "final" && f && !blobs.final && finalPicture && (
+            <OtherDevicePicture journalId={journal.id} slot="final" version={finalPicture.version} alt={`Final: ${f.name}`} />
+          )}
+          {which === "draft" && journal.draft && !draftBlob && draftPicture && (
+            <OtherDevicePicture journalId={journal.id} slot="draft" version={draftPicture.version} alt={`Draft: ${journal.draft.name}`} />
+          )}
         </div>
       )}
 
