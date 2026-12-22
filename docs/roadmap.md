@@ -44,9 +44,9 @@ Tick a task only once it's verified, and write how.
 
 ## Milestone 6: pictures (later, after Milestones 1 to 5 work)
 
-Not started. Needs a short design first and Tyler's sign-off, because it adds a file-storage service (a new cost) and a way to encrypt and upload files.
+[Design](design.md#milestone-6-pictures) signed off 2026-12-22.
 
-- [ ] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (Tyler to approve the service and cost)
+- [x] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (design section in `docs/design.md`, approved by Tyler 2026-12-22)
 - [ ] Shrink and encrypt a picture on the device, upload it, with tests
 - [ ] Other device downloads, decrypts and shows it instead of "File is on your other device"
 - [ ] Stopping sync also deletes the stored pictures

@@ -42,6 +42,48 @@ The base is the copy both sides last agreed on, saved with the sync state. This 
 - **Polling, not push.** Already works, costs little, and an unchanged room is a tiny "not modified" reply.
 - **QR code from `qrcode-generator`.** The one new dependency: tiny, nothing else pulled in. `src/lib/qrCode.ts` turns the link into SVG path data and `SyncMenu` draws it, so there are no images, scripts or CSP changes. It works offline. It is always black on white, whatever the theme, because cameras need the contrast.
 
+## Milestone 6: pictures
+
+Status: signed off 2026-12-22 (Vercel Blob and the `@vercel/blob` dependency).
+
+Goal: a synced device shows a smaller copy of each picture instead of "File is on your other device". Originals never leave the device they were added on. Audio, video and PDFs still don't sync.
+
+### Storage and cost
+
+Pictures go in Vercel Blob (file storage from the company that already hosts the app), in a private store.
+
+| Option | Free amount | Why or why not |
+| --- | --- | --- |
+| **Vercel Blob (chosen)** | 1 GB stored, 10 GB downloads and 2,000 uploads a month | No new account. On the free (Hobby) plan it can't bill: past a limit, storage is switched off for 30 days. |
+| Cloudflare R2 | 10 GB stored | Much roomier, but a second company, account and set of keys. |
+| The Redis we already use | 30 to 250 MB, depending on the provider | Too small, and filling it would break text sync as well. |
+
+A shrunk picture should be about 250 KB (an estimate, to be measured), so 1 GB holds roughly 4,000. Limits are from [Vercel's pricing page](https://vercel.com/docs/vercel-blob/usage-and-pricing), checked 2026-12-22.
+
+This needs one new dependency, `@vercel/blob`, and a private Blob store created in the Vercel dashboard and connected to the project.
+
+### How it works
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Shrink | `src/lib/pictureShrink.ts` (new) | Longest side 1600 px, saved as JPEG. Animated pictures become a still. A picture the browser can't read (often iPhone HEIC files opened on Windows) is skipped and keeps the placeholder. |
+| Encrypt | `src/lib/live.ts` | Same XChaCha20 encryption as text, with its own key made from the sync key. |
+| API route | `src/app/api/sync/[room]/picture/[id]/route.ts` (new) | Upload and download through our own site, so the security headers don't change. Needs the link's write token and an existing room. |
+| Picture sync | `src/lib/pictureSync.ts` (new) | Uploads pictures in the background, including ones added before. Downloads a picture when its journal is opened, then keeps it for offline use. |
+
+- **Which pictures:** taste and release images, link preview pictures, and assets, drafts and finals that are image files.
+- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced file gets a new name.
+- **Downloaded copies are kept apart from originals.** They never overwrite one, and `.journal` export leaves them out.
+- **Stopping sync** deletes every picture for that room, then the text. If either fails, sync stays on so you can try again.
+- **If storage is full or switched off,** text sync carries on and the sync menu says pictures can't sync right now.
+
+### Limits and risks
+
+- Upload cap of 1 MB per picture and 200 MB per sync link.
+- Anyone can make a sync link on the live site, so a stranger could fill the free storage. On the free plan the damage is that pictures stop syncing for 30 days. Nothing is billed and text is unaffected.
+- A picture deleted from a journal stays in storage (encrypted) until sync is stopped. Deleting it safely is fiddly, because an edit on the other device can bring the item back.
+- More than 2,000 pictures in one month, say from a very large first upload, would hit the upload limit.
+
 ## Milestone 7: installable, opens offline
 
 Status: signed off 2026-12-22 (hand-written service worker, no new dependency).
@@ -125,6 +167,8 @@ Needs checking on a real phone: `camera=()` blocks the camera for the whole site
 `tests/sketchTiming.test.ts`, `tests/sketchCard.test.ts`, `tests/wav.test.ts` (pure maths), merge and Markdown cases in the library and Markdown tests, and `tests/e2e/voiceSketch.spec.ts`, which records with Chromium's fake microphone (record, reload, click toggle with layers, notes, new card copies tempo, reordering, mic stopping by itself, cut short, 375 px, loop length, delete, offline). Real phone timing is not covered and is checked by ear.
 
 ## Decision log
+
+- 2026-12-22: Pictures (Milestone 6) go in a private Vercel Blob store, encrypted on the device, through our own API route. Uses the new `@vercel/blob` dependency. Why: no new account, it can't bill on the free plan, and Redis is too small. Cloudflare R2 is roomier but means a second company and set of keys.
 
 - 2026-12-22: Added a join box (paste or camera scan) for the installed app. Why: a phone's camera app always opens links in the browser, never the installed app, and iPhones can't be made to. Scanning from inside the app avoids that. Used `jsqr` (about 130 KB, no dependencies) because the browser's own QR reader only exists in Chrome on Android. Both routes feed the existing confirm panel, so nothing joins without a yes.
 - 2026-12-22: Added a QR code for the sync link using `qrcode-generator`. Why: scanning is much easier than moving a long link to a phone, and the library is tiny, has no dependencies and draws plain SVG. Picked over the bigger `qrcode` package and over hand-writing an encoder (more risk of codes that won't scan).
