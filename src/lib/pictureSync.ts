@@ -134,6 +134,8 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
 const MAX_DOWNLOADS = 2;
 let downloading = 0;
 const queue: (() => void)[] = [];
+/** Long enough for 1 MB on a slow connection. A stalled download mustn't keep its place in the queue. */
+const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** Downloads under way, so a picture wanted twice is fetched once. */
 const underWay = new Map<string, Promise<Blob | null>>();
 /** Per room: when to start asking again after "too many requests". */
@@ -156,7 +158,11 @@ async function download(keys: LiveKeys, id: string, journalId: string, slot: str
   try {
     // Null without asking: whoever wants it tries again later.
     if (ports.now() < (busyUntil.get(keys.room) ?? 0)) return null;
-    const res = await ports.fetch(pictureUrl(keys.room, id), { headers: { authorization: `Bearer ${keys.writeToken}` }, cache: "no-store" });
+    const res = await ports.fetch(pictureUrl(keys.room, id), {
+      headers: { authorization: `Bearer ${keys.writeToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
     if (res.status === 429) busyUntil.set(keys.room, ports.now() + BUSY_WAIT_MS);
     if (!res.ok) return null;
     const plain = decryptPicture(new Uint8Array(await res.arrayBuffer()), keys, id);

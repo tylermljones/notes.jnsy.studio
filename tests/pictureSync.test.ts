@@ -356,3 +356,18 @@ test("after 'too many requests' downloads pause for a minute", async () => {
   f.state.now += 60_000;
   assert.equal(await (await fetchPicture(key, b, f.ports))!.text(), "b");
 });
+
+test("a download has a time limit, so a stalled one gives up its place in the queue", async () => {
+  const key = newSyncKey();
+  const f = fake();
+  const r = ref("taste/a", { elsewhere: true });
+  onServer(f, key, r, "a");
+  const serve = f.ports.fetch;
+  let signal: AbortSignal | null | undefined;
+  f.ports.fetch = async (input, init) => {
+    signal = init?.signal;
+    return serve(input, init);
+  };
+  await fetchPicture(key, r, f.ports);
+  assert.ok(signal instanceof AbortSignal);
+});
