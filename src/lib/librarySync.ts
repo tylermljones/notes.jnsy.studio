@@ -8,6 +8,7 @@ import { emptyLibrary, type LibraryDoc } from "./library.ts";
 import { mergeLibrary } from "./libraryMerge.ts";
 import { applyLibrary, readLibrary } from "./libraryStore.ts";
 import { flushEditors, onLocalChange, syncStateChanged } from "./libraryEvents.ts";
+import { sentPictures } from "./picturesSent.ts";
 import { clearSyncState, getSyncState, saveSyncState, type SyncState } from "./syncState.ts";
 
 export const POLL_MS = 5000;
@@ -265,6 +266,8 @@ export async function stopLibrarySync(fetchFn: typeof fetch = globalThis.fetch.b
     const res = await fetchFn(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => null);
     // Keep the record if the server wasn't reached, so "stop" can be tried again and other devices aren't left syncing.
     if (!res || !(res.ok || res.status === 404)) {
+      // The server may have deleted some pictures before giving up, so send them all again.
+      if (res) sentPictures.clear();
       const said = ((await res?.json().catch(() => null)) as { error?: unknown } | null | undefined)?.error;
       throw new Error(typeof said === "string" ? said : "Couldn't stop sync. Check you're online and try again.");
     }

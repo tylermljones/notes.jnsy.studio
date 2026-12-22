@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decryptPicture, encryptPicture, newSyncKey, pictureId, syncKeys } from "../src/lib/live.ts";
 import { createUploader, fetchPicture, onPictureProblem, pictureProblem, type PicturePorts } from "../src/lib/pictureSync.ts";
+import { sentPictures } from "../src/lib/picturesSent.ts";
 import { syncedSlot, type PictureRef } from "../src/lib/pictures.ts";
 
 const ref = (slot: string, over: Partial<PictureRef> = {}): PictureRef => ({ journalId: "j1", slot, version: "", elsewhere: false, ...over });
@@ -235,4 +236,78 @@ test("fetchPicture still returns the picture when there's no room to cache it", 
     throw new Error("quota");
   };
   assert.equal(await (await fetchPicture(key, r, f.ports))!.text(), "big");
+});
+
+test("a picture that throws here is tried once and doesn't hold up the rest", async () => {
+  for (const broken of ["get", "shrink", "bytes"] as const) {
+    const key = newSyncKey();
+    const f = fake([ref("taste/a"), ref("taste/b")]);
+    let tries = 0;
+    const boom = () => {
+      tries++;
+      throw new Error("broken");
+    };
+    const { get, shrink } = f.ports;
+    if (broken === "get") f.ports.get = async (j, slot) => (slot === "taste/a" ? boom() : get(j, slot));
+    else {
+      f.ports.shrink = async (blob) => {
+        if ((await blob.text()) !== "plain taste/a") return shrink(blob);
+        if (broken === "shrink") return boom();
+        return { arrayBuffer: async () => boom() } as unknown as Blob;
+      };
+    }
+    const upload = createUploader(f.ports);
+    await upload(key);
+    await upload(key);
+    assert.equal(f.puts(), 1, broken);
+    assert.equal(tries, 1, broken);
+    // Not written off for good: a reload tries it again.
+    assert.equal(f.sent.size, 1, broken);
+  }
+});
+
+test("a run that gets to the end clears the problem, even with nothing left to send", async () => {
+  const key = newSyncKey();
+  const refs = [ref("taste/a")];
+  const f = fake(refs);
+  const upload = createUploader(f.ports);
+  f.state.answers = [503];
+  await upload(key);
+  assert.equal(pictureProblem(), "Pictures can't sync right now.");
+  refs.length = 0;
+  // Still waiting: nothing has been tried, so nothing is known.
+  await upload(key);
+  assert.equal(pictureProblem(), "Pictures can't sync right now.");
+  f.state.now += 300_001;
+  await upload(key);
+  assert.equal(pictureProblem(), null);
+});
+
+/** localStorage that counts reads. */
+function fakeStorage() {
+  const items = new Map<string, string>();
+  const seen = { reads: 0 };
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => (seen.reads++, items.get(k) ?? null),
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    },
+  });
+  return { items, seen };
+}
+
+test("sent ids are read from storage once, and can be forgotten", () => {
+  sentPictures.clear();
+  const s = fakeStorage();
+  s.items.set("stemNotes.picturesSent", '["old"]');
+  assert.ok(sentPictures.has("old"));
+  assert.ok(sentPictures.has("old"));
+  assert.equal(s.seen.reads, 1);
+  sentPictures.add("new");
+  assert.deepEqual(JSON.parse(s.items.get("stemNotes.picturesSent")!), ["old", "new"]);
+  sentPictures.clear();
+  assert.equal(s.items.size, 0);
+  assert.ok(!sentPictures.has("old") && !sentPictures.has("new"));
 });

@@ -4,6 +4,10 @@ import type { Journal } from "./journal.ts";
 
 /** Most a stored picture may weigh. */
 export const MAX_PICTURE_BYTES = 1024 * 1024;
+/** What `encryptPicture` adds: a 24 byte nonce and a 16 byte check tag. */
+const SEAL_BYTES = 24 + 16;
+/** Most a shrunk picture may weigh before it's encrypted. */
+export const MAX_SHRUNK_BYTES = MAX_PICTURE_BYTES - SEAL_BYTES;
 /** Most all the pictures of one sync link may weigh together. */
 export const MAX_ROOM_PICTURE_BYTES = 200 * 1024 * 1024;
 

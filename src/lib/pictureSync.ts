@@ -3,9 +3,10 @@
 
 import { getDb } from "./db.ts";
 import { getFile, putFile } from "./journalDb.ts";
-import { decryptPicture, encryptPicture, pictureId, syncKeys } from "./live.ts";
+import { decryptPicture, encryptPicture, pictureId, syncKeys, type LiveKeys } from "./live.ts";
 import { picturesIn, syncedSlot, type PictureRef } from "./pictures.ts";
 import { shrinkPicture } from "./pictureShrink.ts";
+import { sentPictures } from "./picturesSent.ts";
 
 export type PicturePorts = {
   refs: () => Promise<PictureRef[]>;
@@ -18,36 +19,12 @@ export type PicturePorts = {
   now: () => number;
 };
 
-const SENT_KEY = "stemNotes.picturesSent";
-
-// Read fresh each time, so two open tabs add to one list rather than overwriting each other's.
-function sentIds(): string[] {
-  try {
-    return JSON.parse(localStorage.getItem(SENT_KEY) ?? "[]") as string[];
-  } catch {
-    return [];
-  }
-}
-
-// Also kept in memory, so blocked or full storage can't make us send the same picture every few seconds.
-const sentNow = new Set<string>();
-
 const browserPorts: PicturePorts = {
   refs: async () => (await (await getDb()).getAll("journals")).flatMap(picturesIn),
   get: getFile,
   put: putFile,
   shrink: shrinkPicture,
-  done: {
-    has: (id) => sentNow.has(id) || sentIds().includes(id),
-    add: (id) => {
-      sentNow.add(id);
-      try {
-        localStorage.setItem(SENT_KEY, JSON.stringify([...new Set([...sentIds(), id])]));
-      } catch {
-        // Remembered until the page closes.
-      }
-    },
-  },
+  done: sentPictures,
   fetch: (input, init) => globalThis.fetch(input, init),
   now: Date.now,
 };
@@ -84,6 +61,26 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
   let running: Promise<void> | null = null;
   let lastKey: string | null = null;
   let waitUntil = 0;
+  // Pictures that failed on this device. Not `done`: a reload gives them another go.
+  const broken = new Set<string>();
+
+  /** The bytes to send, or null if there's nothing to send for this picture. */
+  const prepare = async (ref: PictureRef, keys: LiveKeys, id: string): Promise<Uint8Array | null> => {
+    try {
+      const original = await ports.get(ref.journalId, ref.slot);
+      if (!original) return null;
+      const small = await ports.shrink(original);
+      if (!small) {
+        ports.done.add(id);
+        return null;
+      }
+      return encryptPicture(new Uint8Array(await small.arrayBuffer()), keys, id);
+    } catch {
+      // One bad picture mustn't hold up the ones after it.
+      broken.add(id);
+      return null;
+    }
+  };
 
   const run = async (key: string) => {
     // A different sync link has its own room and storage.
@@ -97,15 +94,9 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
     for (const ref of await ports.refs()) {
       if (ref.elsewhere) continue;
       const id = pictureId(keys, ref);
-      if (ports.done.has(id)) continue;
-      const original = await ports.get(ref.journalId, ref.slot);
-      if (!original) continue;
-      const small = await ports.shrink(original);
-      if (!small) {
-        ports.done.add(id);
-        continue;
-      }
-      const sealed = encryptPicture(new Uint8Array(await small.arrayBuffer()), keys, id);
+      if (ports.done.has(id) || broken.has(id)) continue;
+      const sealed = await prepare(ref, keys, id);
+      if (!sealed) continue;
       const res = await ports.fetch(pictureUrl(keys.room, id), {
         method: "PUT",
         headers: { authorization: `Bearer ${keys.writeToken}`, "content-type": "application/octet-stream" },
@@ -126,6 +117,8 @@ export function createUploader(ports: PicturePorts = browserPorts): (key: string
         return;
       }
     }
+    // Got through them all, so nothing is stopping pictures now.
+    setProblem(null);
   };
 
   return (key) =>
