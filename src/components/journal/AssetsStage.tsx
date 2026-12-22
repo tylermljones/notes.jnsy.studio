@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { newSketch, type Asset, type JournalType } from "@/lib/journal";
 import { deleteFile, putFile } from "@/lib/journalDb";
+import { OtherDevicePicture, pictureElsewhere } from "./OtherDevicePicture";
 import type { AudioStageProps } from "./stage";
 import { VoiceSketch } from "./VoiceSketch";
+
+const ELSEWHERE = <span className="muted"> · File is on your other device</span>;
 
 const KIND_HINTS: Record<JournalType, string> = {
   music: "drums, bass, vocal, synth, sample",
@@ -49,6 +52,15 @@ export function AssetsStage({ journal, update }: AudioStageProps) {
     update((j) => ({ ...j, assets: j.assets.filter((x) => x.id !== a.id) }));
   };
 
+  const elsewhereFile = (a: Asset) => {
+    const picture = pictureElsewhere(journal, `asset/${a.id}`);
+    return picture ? (
+      <OtherDevicePicture journalId={journal.id} slot={picture.slot} version={picture.version} alt={a.name || a.fileName || "Asset"} fallback={ELSEWHERE} />
+    ) : (
+      ELSEWHERE
+    );
+  };
+
   const attach = async (id: string, file: File) => {
     setMessage(null);
     try {
@@ -82,7 +94,10 @@ export function AssetsStage({ journal, update }: AudioStageProps) {
               </label>
               <div className="asset-file">
                 {a.hasFile ? (
-                  <span>{a.fileName ?? "file attached"}{a.fileElsewhere && <span className="muted"> · File is on your other device</span>}</span>
+                  <span>
+                    {a.fileName ?? "file attached"}
+                    {a.fileElsewhere && elsewhereFile(a)}
+                  </span>
                 ) : (
                   <label className="link attach">
                     Attach a file

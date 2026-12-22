@@ -142,3 +142,34 @@ test("live server: real Redis store", { skip: !process.env.REDIS_TEST_URL }, asy
   assert.equal((await handleLive(store, r("PUT", { json: { blob: "x", baseVersion: 2 } }))).status, 410);
   await store.close!();
 });
+
+// The calls picture sync needs. The same checks run on both stores.
+async function checkPictureCalls(store: ReturnType<typeof memoryStore>) {
+  const k = liveKeys(newLiveKey());
+  assert.equal(await store.tokenHash(k.room), null);
+  assert.equal(await store.addBytes(k.room, 0), 0);
+  await store.put(k.room, "hash", 0, "abc", null);
+  assert.equal(await store.tokenHash(k.room), "hash");
+  assert.equal(await store.addBytes(k.room, 10), 10);
+  assert.equal(await store.addBytes(k.room, -4), 6);
+  assert.equal(await store.addBytes(k.room, 0), 6);
+  await store.clearBytes(k.room);
+  assert.equal(await store.addBytes(k.room, 0), 0);
+  await store.clearBytes(k.room);
+  // A rollback that lands after the count was cleared can't leave it below zero.
+  assert.equal(await store.addBytes(k.room, -5), 0);
+  assert.equal(await store.addBytes(k.room, 3), 3);
+  await store.clearBytes(k.room);
+  await store.delete(k.room, "hash");
+}
+
+test("memory store: token hash and picture byte count", async () => {
+  await checkPictureCalls(memoryStore());
+});
+
+test("sync server: Redis token hash and picture byte count", { skip: !process.env.REDIS_TEST_URL }, async () => {
+  const { redisUrlStore } = await import("../src/lib/liveServer.ts");
+  const store = redisUrlStore(process.env.REDIS_TEST_URL!, "sync");
+  await checkPictureCalls(store);
+  await store.close!();
+});

@@ -76,7 +76,9 @@ The same steps are written down as test vectors (`tests/fixtures/live-vectors.js
 
 "Sync my journals" on the start screen makes a private link like `notes.jnsy.studio/#sync=<key>`. Open it on a second device, press "Join sync", and your journals appear there. The menu also shows a QR code of the link, so a phone can scan it instead of typing. A phone's camera app opens links in the browser, never the installed app (iPhones can't do otherwise), so in the installed app use the join box under "Sync my journals": paste the link or press "Scan QR code". After that, edits on either device show up on the other within a few seconds, and writing offline sends when you're back online. There is no account: the link is the key, so treat it like a password.
 
-It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Only text syncs. Pictures, audio, video and PDFs stay on the device they were added on, and the other device shows "File is on your other device". If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copy and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
+It reuses the live link design above with its own key type (a sync key can't open an audio room). The whole library travels as one encrypted text document in the same Redis, with no expiry and a 2 MB cap. Pictures sync too, as smaller encrypted copies. Originals, audio, video, PDFs and other files stay on the device they were added on, and the other device shows a placeholder for them. If both devices edit the same text, both versions are kept under an "Other version" heading. "Stop sync" deletes the server copies and leaves the journals on every device. The design is in [docs/design.md](docs/design.md).
+
+To set up picture sync on the live site: in the Vercel project, open Storage, create a Blob store with Private access, connect it to the project, then redeploy. Without it, text still syncs and the sync menu says pictures can't sync.
 
 ### Voice sketches
 
@@ -104,8 +106,8 @@ Journals live in IndexedDB (`journals`, with their uploaded files in `files`); a
 
 ## Stack
 
-- Next.js and React with TypeScript, hosted on Vercel. Pages are static; one small API route serves live links.
-- Live link storage: Redis through Vercel (a `REDIS_URL` connection, or Upstash's REST API), with an in-memory store for tests and local development. Set `REDIS_TEST_URL` to run the store tests against a real Redis.
+- Next.js and React with TypeScript, hosted on Vercel. Pages are static; a few small API routes serve live links and journal sync.
+- Live link and journal sync storage: Redis through Vercel (a `REDIS_URL` connection, or Upstash's REST API), plus a private Vercel Blob store for synced pictures. Tests and local development use in-memory stores. Set `REDIS_TEST_URL` to run the store tests against a real Redis.
 - Web Audio for playback, Web Workers for analysis, IndexedDB (via `idb`) for storage.
 - Unit tests with Node's built-in test runner; a browser test with Playwright.
 - `next.config.ts` sends a strict content security policy and the usual hardening headers. Dependabot checks dependencies weekly.
@@ -145,6 +147,13 @@ src/
   lib/syncLink.ts          Pure: build a sync link, decide join / same / replace
   lib/qrCode.ts            Pure: turn the sync link into QR code SVG path data
   app/api/sync/[room]/     The journal sync API route
+  app/api/sync/[room]/picture/[id]/  Upload and download one synced picture
+  lib/pictures.ts          Pure: which pictures sync, size limits, names of downloaded copies
+  lib/pictureShrink.ts     Makes the smaller JPEG copy of a picture
+  lib/pictureSync.ts       Uploads this device's pictures and fetches the other device's
+  lib/picturesSent.ts      Remembers which pictures never need sending again
+  lib/pictureServer.ts     Picture storage server logic and stores (memory, Vercel Blob)
+  components/journal/OtherDevicePicture.tsx  Shows a synced copy (with useSyncedPicture.ts)
   lib/qrScan.ts            Pure: read a QR code out of camera pixels (jsqr)
   components/SyncMenu.tsx  Start screen sync menu: turn on, copy link, QR code, status, stop
   components/JoinByLink.tsx  Join box (shown while sync is off): paste a link or scan a QR code

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDB } from "idb";
 import { DB_NAME, listProjects, loadProject, type Project } from "../src/lib/db.ts";
-import { deleteJournal, getFile, listJournals, loadJournal, putFile, saveJournal } from "../src/lib/journalDb.ts";
+import { deleteJournal, getFile, listFiles, listJournals, loadJournal, putFile, saveJournal } from "../src/lib/journalDb.ts";
 import { newJournal } from "../src/lib/journal.ts";
 
 const analysis = {
@@ -69,4 +69,17 @@ test("files round-trip; deleteJournal removes its files and its audio session on
   assert.equal(await loadProject("s1"), null);
   assert.ok(await loadJournal(keep.id));
   assert.equal((await getFile(keep.id, "draft"))?.size, 1);
+});
+
+test("downloaded picture copies stay out of listFiles but go with the journal", async () => {
+  const j = newJournal("synced", "visual");
+  await saveJournal(j);
+  await putFile(j.id, "synced/taste/a@", new Blob(["copy"]));
+  await putFile(j.id, "taste/b", new Blob(["own"]));
+  assert.deepEqual([...(await listFiles(j.id)).keys()], ["taste/b"]);
+  assert.equal((await getFile(j.id, "synced/taste/a@"))?.size, 4);
+
+  await deleteJournal(j.id);
+  assert.equal(await getFile(j.id, "synced/taste/a@"), null);
+  assert.equal(await getFile(j.id, "taste/b"), null);
 });

@@ -42,14 +42,15 @@ Tick a task only once it's verified, and write how.
 - [x] QR code next to the sync link, using the small `qrcode-generator` library (Tyler approved, 2026-12-22). Checked: `tests/qrCode.test.ts` (3 tests), a throwaway reader decoded the code back to the exact link, e2e shows it on and removes it on stop, screenshot looked at. Scanning with a real phone camera is still to do
 - [x] Join box for the installed app: paste a link or scan a QR code with the camera, both feeding the existing confirm panel; adds `jsqr` (Tyler asked for camera scan, 2026-12-22). Checked: `tests/qrScan.test.ts` (a generated code reads back to the exact link), `tests/syncLink.test.ts`, 2 new e2e tests (paste, bad link, camera opens with a fake camera, box gone once synced); `npm test` 182 pass, `npm run test:e2e` 56 pass. Scanning a real code with a real phone camera is still to do
 
-## Milestone 6: pictures (later, after Milestones 1 to 5 work)
+## Milestone 6: pictures
 
-Not started. Needs a short design first and Tyler's sign-off, because it adds a file-storage service (a new cost) and a way to encrypt and upload files.
+[Design](design.md#milestone-6-pictures) signed off 2026-12-22.
 
-- [ ] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (Tyler to approve the service and cost)
-- [ ] Shrink and encrypt a picture on the device, upload it, with tests
-- [ ] Other device downloads, decrypts and shows it instead of "File is on your other device"
-- [ ] Stopping sync also deletes the stored pictures
+- [x] Design: where encrypted pictures are stored, size and cost check, how the sync key protects them (design section in `docs/design.md`, approved by Tyler 2026-12-22)
+- [x] Shrink and encrypt a picture on the device, upload it, with tests (`tests/pictures.test.ts`, `tests/pictureSync.test.ts`, `tests/pictureServer.test.ts`; `npm test` 291 pass, 3 real-Redis tests skipped on the last run; in-memory picture store, 2026-12-22)
+- [x] Other device downloads, decrypts and shows it instead of "File is on your other device" (`tests/e2e/pictures.spec.ts`, two browsers, second-device screenshot looked at; `npm run test:e2e` 77 pass, 2026-12-22)
+- [x] Stopping sync also deletes the stored pictures (`tests/pictureServer.test.ts` and `tests/e2e/pictures.spec.ts`, in-memory store, 2026-12-22)
+- [ ] Tyler creates a private Blob store in Vercel, then checks on his real phone that pictures appear and go when sync stops (nothing has run against the real store yet)
 
 ## Milestone 7: installable app that opens offline
 

@@ -14,6 +14,7 @@ export const sameJournal = (a: Journal, b: Journal) => canon(a) === canon(b);
 export function mergeJournalCopies(loaded: Journal, local: Journal, stored: Journal): Journal {
   const one = (j: Journal) => toLibrary([j], []);
   const merged = mergeLibrary(one(loaded), one(local), one(stored)).journals[local.id];
-  // The merge marks every file as elsewhere; put back what this device holds.
-  return resolve(merged, stored);
+  // The merge marks every file as elsewhere; put back what this device holds. The screen's copy too:
+  // the stored one doesn't know yet about a file this tab has only just saved.
+  return resolve(resolve(merged, stored), local);
 }

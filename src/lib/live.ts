@@ -111,6 +111,35 @@ export const encryptLibrary = (doc: LibraryDoc, keys: LiveKeys, nonce = crypto.g
 export const decryptLibrary = (blob: string, keys: LiveKeys): LibraryDoc =>
   parseLibrary(unlock(blob, keys, "Your journals couldn't be unlocked. Check the sync link is complete."));
 
+// ---- Pictures (journal sync) ----
+
+type PictureName = { journalId: string; slot: string; version: string };
+
+/** What the server files a picture under. Made from the sync key, so the name tells the server nothing. */
+export const pictureId = (keys: LiveKeys, ref: PictureName): string =>
+  toBase64Url(derive(keys.encKey, `picture-id:${ref.journalId}/${ref.slot}/${ref.version}`, 16, SYNC_SALT));
+
+// Pictures get their own key, and the room and name are bound in, so one can't be passed off as another.
+const pictureCipher = (keys: LiveKeys, id: string, nonce: Uint8Array) =>
+  xchacha20poly1305(derive(keys.encKey, "picture", 32, SYNC_SALT), nonce, new TextEncoder().encode(`${keys.room}/${id}`));
+
+/** Encrypt a picture's bytes. The result is the nonce followed by the sealed bytes. */
+export function encryptPicture(plain: Uint8Array, keys: LiveKeys, id: string, nonce: Uint8Array = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))): Uint8Array {
+  const sealed = pictureCipher(keys, id, nonce).encrypt(plain);
+  const out = new Uint8Array(nonce.length + sealed.length);
+  out.set(nonce);
+  out.set(sealed, nonce.length);
+  return out;
+}
+
+export function decryptPicture(sealed: Uint8Array, keys: LiveKeys, id: string): Uint8Array {
+  try {
+    return pictureCipher(keys, id, sealed.subarray(0, NONCE_BYTES)).decrypt(sealed.subarray(NONCE_BYTES));
+  } catch {
+    throw new LiveDecryptError("A picture couldn't be unlocked.");
+  }
+}
+
 // ---- Links ----
 
 export const liveLinkHash = (key: string) => `#${LIVE_PREFIX}${key}`;

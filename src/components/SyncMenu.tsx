@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { newSyncKey } from "@/lib/live";
+import { onPictureProblem, pictureProblem } from "@/lib/pictureSync";
 import { qrFor } from "@/lib/qrCode";
 import { onSyncStateChange } from "@/lib/libraryEvents";
 import { startLibrarySync, stopLibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
@@ -32,6 +33,7 @@ export function SyncMenu({ status, onJoinKey }: { status: LibrarySyncStatus | nu
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
+  const pictures = useSyncExternalStore(onPictureProblem, pictureProblem, () => null);
   // Remembered per browser, so a linked device can keep the box out of the way.
   const [hidden, setHidden] = useState(false);
   useEffect(() => setHidden(localStorage.getItem(HIDE_KEY) === "1"), []);
@@ -143,6 +145,7 @@ export function SyncMenu({ status, onJoinKey }: { status: LibrarySyncStatus | nu
       ) : (
         <>
           {!online && <p className="muted" role="status">You&apos;re offline. Journals save on this device and send when you&apos;re back.</p>}
+          {status?.kind === "synced" && pictures && <p className="muted" role="status">{pictures}</p>}
           {/* Always visible after setup so the link can be read or typed into another device. */}
           <div className="sync-link-row">
             <input className="share-link join-input" readOnly value={link} aria-label="Private sync link" onFocus={(e) => e.currentTarget.select()} />

@@ -7,6 +7,7 @@ import { emptyLibrary, toLibrary, type LibraryDoc } from "../src/lib/library.ts"
 import { newJournal } from "../src/lib/journal.ts";
 import { LibrarySync, LibrarySyncEndedError, retryDelay, startLibrarySync, stopLibrarySync, syncLibraryOnce, type LibraryPort, type StatePort } from "../src/lib/librarySync.ts";
 import { getSyncState, saveSyncState } from "../src/lib/syncState.ts";
+import { sentPictures } from "../src/lib/picturesSent.ts";
 import { onSyncStateChange } from "../src/lib/libraryEvents.ts";
 import { getDb } from "../src/lib/db.ts";
 import { loadJournal, saveNewJournal } from "../src/lib/journalDb.ts";
@@ -350,6 +351,46 @@ test("stopLibrarySync keeps the record when the room can't be deleted, clears it
   await startLibrarySync(key);
   await stopLibrarySync(respond(200));
   assert.equal(await getSyncState(), null);
+});
+
+test("stopLibrarySync shows what the server says went wrong", async () => {
+  const d = await getDb();
+  await d.clear("syncState");
+  const key = newSyncKey();
+  await startLibrarySync(key);
+  const said = "Couldn't delete your synced pictures. Try stopping sync again.";
+  const refused = (async () => new Response(JSON.stringify({ error: said }), { status: 503 })) as unknown as typeof fetch;
+  await assert.rejects(stopLibrarySync(refused), { message: said });
+  assert.equal((await getSyncState())?.key, key);
+});
+
+test("a stop the server refused forgets which pictures were sent, as some may be gone", async () => {
+  const d = await getDb();
+  await d.clear("syncState");
+  await startLibrarySync(newSyncKey());
+  const offline = (async () => {
+    throw new TypeError("fetch failed");
+  }) as unknown as typeof fetch;
+  sentPictures.add("p1");
+  await assert.rejects(stopLibrarySync(offline));
+  assert.ok(sentPictures.has("p1"), "the server never heard, so nothing was deleted");
+  await assert.rejects(stopLibrarySync((async () => new Response(null, { status: 503 })) as unknown as typeof fetch));
+  assert.ok(!sentPictures.has("p1"));
+});
+
+test("LibrarySync calls onSynced after each synced cycle, and not otherwise", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const a = device(key, s.fetch, lib(journal("one", "j1")));
+  let synced = 0;
+  s.state.down = true;
+  const ls = new LibrarySync(key, () => {}, { fetch: s.fetch, port: a.port, state: a.state, pollMs: 20, onSynced: () => synced++ });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(synced, 0);
+  s.state.down = false;
+  await new Promise((r) => setTimeout(r, 150));
+  ls.stop();
+  assert.ok(synced >= 2, `called ${synced} times`);
 });
 
 test("the real store works as the port", async () => {

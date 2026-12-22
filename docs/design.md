@@ -42,6 +42,53 @@ The base is the copy both sides last agreed on, saved with the sync state. This 
 - **Polling, not push.** Already works, costs little, and an unchanged room is a tiny "not modified" reply.
 - **QR code from `qrcode-generator`.** The one new dependency: tiny, nothing else pulled in. `src/lib/qrCode.ts` turns the link into SVG path data and `SyncMenu` draws it, so there are no images, scripts or CSP changes. It works offline. It is always black on white, whatever the theme, because cameras need the contrast.
 
+## Milestone 6: pictures
+
+Status: signed off 2026-12-22 (Vercel Blob and the `@vercel/blob` dependency). Built. The tests use an in-memory store, so a real Blob store still needs trying on the live site.
+
+Goal: a synced device shows a smaller copy of each picture instead of "File is on your other device". Originals never leave the device they were added on. Audio, video and PDFs still don't sync.
+
+### Storage and cost
+
+Pictures go in Vercel Blob (file storage from the company that already hosts the app), in a private store.
+
+| Option | Free amount | Why or why not |
+| --- | --- | --- |
+| **Vercel Blob (chosen)** | 1 GB stored, 10 GB downloads and 2,000 uploads a month | No new account. On the free (Hobby) plan it can't bill: past a limit, storage is switched off for 30 days. |
+| Cloudflare R2 | 10 GB stored | Much roomier, but a second company, account and set of keys. |
+| The Redis we already use | 30 to 250 MB, depending on the provider | Too small, and filling it would break text sync as well. |
+
+A shrunk picture should be about 250 KB (an estimate, to be measured), so 1 GB holds roughly 4,000. Limits are from [Vercel's pricing page](https://vercel.com/docs/vercel-blob/usage-and-pricing), checked 2026-12-22.
+
+This needs one new dependency, `@vercel/blob`, and a private Blob store connected to the Vercel project (setup steps are in the [README](../README.md#journal-sync)).
+
+### How it works
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Which pictures | `src/lib/pictures.ts` (pure) | Lists a journal's pictures, holds the size limits and names the downloaded copies. |
+| Shrink | `src/lib/pictureShrink.ts` | Longest side 1600 px, saved as JPEG at quality 0.8 (0.6 if it's still too big), with white behind any transparency. Animated pictures become a still. A picture the browser can't read (often iPhone HEIC files opened on Windows) is skipped, keeps the placeholder and isn't retried. |
+| Encrypt | `src/lib/live.ts` | Same XChaCha20 encryption as text, with its own key made from the sync key. |
+| API route | `src/app/api/sync/[room]/picture/[id]/route.ts`, rules in `src/lib/pictureServer.ts` | Upload and download through our own site, so the security headers don't change. Needs the link's write token and an existing room, for downloads too. |
+| Picture sync | `src/lib/pictureSync.ts` | Uploads and downloads, described below. |
+| Screen | `useSyncedPicture.ts`, `OtherDevicePicture.tsx`, `MediaBoard.tsx` | Shows the copy where the original is elsewhere. |
+
+- **Which pictures:** taste and release images, link preview pictures, and assets, drafts and finals that are image files.
+- **Uploading:** after each successful text sync, one picture at a time, including ones added before sync was on. What has been sent is remembered in the browser (`picturesSent.ts`), so it isn't sent again.
+- **Downloading:** when its journal is opened, two at a time, then kept for offline use. If the other device hasn't uploaded it yet, it's asked for again after about 5, 20 and 60 seconds, then the next time the journal is opened.
+- **Naming:** each stored file is named with a scrambled code made from the sync key and where the picture sits, so the server learns nothing from names. A replaced draft or final gets a new name, so the old copy isn't shown. An asset's file name is part of its code too, so two devices attaching differently named files to one asset don't overwrite each other's copy.
+- **Downloaded copies are kept apart from originals.** They never overwrite one, and `.journal` export leaves them out.
+- **Stopping sync** deletes every picture for that room on the server, then the text. If either fails, sync stays on so you can try again. A link that has stored no pictures skips the picture step, so a storage problem can't block it. If the Blob store has been disconnected from the project, stopping sync still removes the text and leaves the encrypted pictures behind.
+- **Rate limit:** 60 picture requests a minute per address, counted apart from text sync so a big first upload can't stall it. After being refused, the app waits a minute.
+- **If storage is full, switched off or not set up,** text sync carries on and the sync menu says pictures can't sync right now. Uploads try again after 5 minutes.
+
+### Limits and risks
+
+- Upload cap of 1 MB per picture and 200 MB per sync link. Sending a picture again counts again, so the total can read high.
+- Anyone can make a sync link on the live site, so a stranger could fill the free storage. On the free plan the damage is that pictures stop syncing for 30 days. Nothing is billed and text is unaffected.
+- A picture deleted from a journal stays in storage (encrypted) until sync is stopped. Deleting it safely is fiddly, because an edit on the other device can bring the item back.
+- More than 2,000 pictures in one month, say from a very large first upload, would hit the upload limit.
+
 ## Milestone 7: installable, opens offline
 
 Status: signed off 2026-12-22 (hand-written service worker, no new dependency).
@@ -126,6 +173,8 @@ Needs checking on a real phone: `camera=()` blocks the camera for the whole site
 
 ## Decision log
 
+- 2026-12-22: Pictures (Milestone 6) go in a private Vercel Blob store, encrypted on the device, through our own API route. Uses the new `@vercel/blob` dependency. Why: no new account, it can't bill on the free plan, and Redis is too small. Cloudflare R2 is roomier but means a second company and set of keys.
+
 - 2026-12-22: Added a join box (paste or camera scan) for the installed app. Why: a phone's camera app always opens links in the browser, never the installed app, and iPhones can't be made to. Scanning from inside the app avoids that. Used `jsqr` (about 130 KB, no dependencies) because the browser's own QR reader only exists in Chrome on Android. Both routes feed the existing confirm panel, so nothing joins without a yes.
 - 2026-12-22: Added a QR code for the sync link using `qrcode-generator`. Why: scanning is much easier than moving a long link to a phone, and the library is tiny, has no dependencies and draws plain SVG. Picked over the bigger `qrcode` package and over hand-writing an encoder (more risk of codes that won't scan).
 - 2026-12-21: Pictures will sync later as shrunk, encrypted copies in file storage (Milestone 6). Audio and video stay on their own device. Why: pictures are most of what's worth seeing on a phone, and small enough to be cheap. First version stays text only so it ships sooner.
@@ -140,3 +189,4 @@ Needs checking on a real phone: `camera=()` blocks the camera for the whole site
 - 2026-12-22: Voice sketch rework after Tyler tried it. The loop length is always bars x BPM and the click is only a sound that can change any time. The "press Stop to set the length" mode, the per-layer nudge and "Use as draft" are gone (this replaces the delay correction decision above: there is no nudge, only the automatic latency estimate). Each card gets a notes box, and a new card copies the last card's tempo and click. Why: the length rule was confusing with the click off, the click locked after the first layer, and Tyler would rather bring the demo into step 3 himself. Song sections stay one card each rather than sections inside one sketch, to keep the saved data and sync unchanged. Revisit if playing sections end to end is wanted.
 - 2026-12-22: Header is now `microphone=(self)`, and the camera stays blocked (`camera=()`). Why: only this site's own pages need the mic, and nothing needs the camera except the join box, which is flagged above.
 - 2026-12-22: Pressing Stop mid-pass saves the take as "Layer N (cut short)" instead of discarding it. Why: a take must never be lost. Takes under 0.1 s are dropped, and Stop during the count-in saves nothing (nothing was sung yet).
+- 2026-12-22: Picture requests have their own rate limit, and downloads go two at a time. Why: a full board or a big first upload would otherwise run into the limit or stall text sync.

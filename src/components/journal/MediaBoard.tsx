@@ -6,6 +6,7 @@ import { itemHasFile, MAX_AUDIO_BYTES, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
 import { AUDIO_ACCEPT, isAudioFileName } from "@/lib/stems";
 import { useOnline } from "@/lib/useOnline";
+import { watchSyncedPicture } from "./useSyncedPicture";
 
 const hostOf = (url: string) => {
   try {
@@ -150,6 +151,24 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
     };
   }, [journalId, slotPrefix, fileIds]);
   useEffect(() => () => created.current.forEach((u) => URL.revokeObjectURL(u)), []);
+
+  // Pictures whose originals are on another device: show the synced copy once it arrives.
+  const [synced, setSynced] = useState<Map<string, string>>(new Map());
+  const syncedUrls = useRef(new Map<string, string>());
+  const elsewhereIds = items.filter((t) => t.fileElsewhere && (t.kind === "image" || (t.kind === "link" && t.preview?.hasImage))).map((t) => t.id).join(",");
+  useEffect(() => {
+    const stops = (elsewhereIds ? elsewhereIds.split(",") : [])
+      .filter((id) => !syncedUrls.current.has(id))
+      .map((id) =>
+        watchSyncedPicture(journalId, `${slotPrefix}/${id}`, "", (blob) => {
+          const url = URL.createObjectURL(blob);
+          created.current.push(url);
+          syncedUrls.current.set(id, url);
+          setSynced(new Map(syncedUrls.current));
+        }),
+      );
+    return () => stops.forEach((stop) => stop());
+  }, [journalId, slotPrefix, elsewhereIds]);
 
   const add = (item: TasteItem) => onItems((list) => [...list, item]);
 
@@ -306,7 +325,8 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
           {items.map((t) => {
             const href = t.kind === "link" ? safeUrl(t.url ?? "") : null;
             const embed = href ? embedFor(href, t.preview?.bandcamp) : null;
-            const file = urls.get(t.id);
+            // This device's own file wins over a synced copy.
+            const file = urls.get(t.id) ?? synced.get(t.id);
             const wide = !!embed || t.kind === "pdf" || t.kind === "audio";
             return (
               <li key={t.id} className={`taste-card${wide ? " wide" : ""}`}>

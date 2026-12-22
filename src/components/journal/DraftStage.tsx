@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { CancelledError } from "@/lib/analyzeFile";
-import { addDraft, removeDraft } from "@/lib/draft";
+import { addDraft, removeDraft, removeReplacedDraft } from "@/lib/draft";
 import { toolsFor } from "@/lib/journal";
 import { formatBytes } from "@/lib/format";
 import { AUDIO_FORMATS_LABEL } from "@/lib/stems";
+import { OtherDevicePicture, pictureElsewhere } from "./OtherDevicePicture";
 import type { AudioStageProps } from "./stage";
 
 /** One upload slot for the first iteration. */
@@ -26,7 +27,7 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
     try {
       const { draft } = await addDraft(journal, file, engine, (p) => setBusy(p.overall), abort.signal);
       // The old draft goes only once the new one is safely in, so a cancel or a failure keeps it.
-      if (previous.draft) await removeDraft(previous);
+      await removeReplacedDraft(previous, draft);
       // A new draft starts a fresh audit: the old draft's notes no longer line up with it.
       update((j) => ({ ...j, lastStage: "draft", draft, auditNotes: [] }));
     } catch (e) {
@@ -45,6 +46,8 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
 
   const d = journal.draft;
   const showSlot = !d || replacing;
+  const picture = pictureElsewhere(journal, "draft");
+  const elsewhere = " · File is on your other device";
 
   return (
     <div className="stage-body">
@@ -52,7 +55,11 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
         <div className="file-card">
           <div>
             <span className="file-name">{d.name}</span>
-            <span className="muted">{formatBytes(d.size)} · added {new Date(d.addedAt).toLocaleDateString()}{d.fileElsewhere ? " · File is on your other device" : ""}</span>
+            <span className="muted">
+              {formatBytes(d.size)} · added {new Date(d.addedAt).toLocaleDateString()}
+              {d.fileElsewhere &&
+                (picture ? <OtherDevicePicture journalId={journal.id} slot="draft" version={picture.version} alt={`Draft: ${d.name}`} fallback={elsewhere} /> : elsewhere)}
+            </span>
           </div>
           <div className="row">
             <button

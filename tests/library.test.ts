@@ -165,3 +165,76 @@ test("mergeJournalCopies keeps sketches from a local edit and a stored remote ch
   assert.deepEqual(out2.sketches?.[0].layers.map((l) => l.id), ["l1", "l2", "l9"]);
   assert.equal(out2.sketches?.[0].name, "renamed here");
 });
+
+test("resolve leaves a file marked elsewhere when this device only had the words about it", () => {
+  const asset = { id: "a1", name: "Hero", kind: "", why: "", hasFile: false, createdAt: 1 };
+  const link = item("l1", "link", { url: "https://example.com" });
+  const local: Journal = { ...textOnly(), assets: [asset], taste: [link] };
+  // The other device then attached a file, and its link preview arrived.
+  const merged: Journal = {
+    ...local,
+    assets: [{ ...asset, hasFile: true, fileName: "hero.png", fileElsewhere: true }],
+    taste: [{ ...link, preview: { hasImage: true }, fileElsewhere: true }],
+  };
+  const out = resolve(merged, local);
+  assert.equal(out.assets[0].fileElsewhere, true);
+  assert.equal(out.taste[0].fileElsewhere, true);
+});
+
+test("resolve leaves an asset elsewhere when the other device attached a different file to it", () => {
+  const mine = { id: "a1", name: "Hero", kind: "", why: "", hasFile: true, fileName: "mine.png", createdAt: 1 };
+  const local: Journal = { ...textOnly(), assets: [mine] };
+  const merged: Journal = { ...local, assets: [{ ...mine, fileName: "theirs.png", fileElsewhere: true }] };
+  assert.equal(resolve(merged, local).assets[0].fileElsewhere, true);
+  // The same file is still recognised as held here.
+  const same: Journal = { ...local, assets: [{ ...mine, fileElsewhere: true }] };
+  assert.equal(resolve(same, local).assets[0].fileElsewhere, undefined);
+});
+
+// Merge-on-save: `stored` is behind the screen for anything this tab has only just added.
+const savedOver = (loaded: Journal, local: Journal) => mergeJournalCopies(loaded, local, { ...loaded, reflection: "from elsewhere", updatedAt: 20 });
+const blank = (): Journal => ({ ...newJournal("j", "visual", 1), id: "j1" });
+const ref = (name: string, addedAt: number) => ({ name, size: 1, type: "image/png", addedAt });
+const emptyAsset = { id: "a1", name: "Hero", kind: "", why: "", hasFile: false, createdAt: 1 };
+
+test("mergeJournalCopies knows this device holds a file it has just attached to an asset", () => {
+  const loaded = { ...blank(), assets: [emptyAsset] };
+  const local = { ...loaded, assets: [{ ...emptyAsset, hasFile: true, fileName: "hero.png" }], updatedAt: 10 };
+  const out = savedOver(loaded, local);
+  assert.equal(out.assets[0].hasFile, true);
+  assert.equal(out.assets[0].fileElsewhere, undefined);
+  assert.equal(out.reflection, "from elsewhere");
+});
+
+test("mergeJournalCopies knows this device holds a link picture that has just arrived", () => {
+  const link = item("l1", "link", { url: "https://example.com" });
+  const loaded = { ...blank(), taste: [link] };
+  const local = { ...loaded, taste: [{ ...link, preview: { hasImage: true } }], updatedAt: 10 };
+  assert.equal(savedOver(loaded, local).taste[0].fileElsewhere, undefined);
+});
+
+test("mergeJournalCopies knows this device holds the files of new items and a new draft and final", () => {
+  const loaded = blank();
+  const local: Journal = {
+    ...loaded,
+    taste: [item("t1", "image")],
+    releaseItems: [item("r1", "image")],
+    assets: [{ ...emptyAsset, hasFile: true, fileName: "hero.png" }],
+    draft: { ...ref("draft.png", 5), sessionId: "s1" },
+    final: ref("final.png", 6),
+    updatedAt: 10,
+  };
+  const out = savedOver(loaded, local);
+  for (const x of [out.taste[0], out.releaseItems![0], out.assets[0], out.draft!, out.final!]) assert.equal(x.fileElsewhere, undefined);
+  assert.equal(out.draft?.sessionId, "s1", "the audio stays linked");
+});
+
+test("mergeJournalCopies leaves a final replaced on the other device marked elsewhere", () => {
+  const loaded = { ...blank(), final: ref("mine.png", 2) };
+  const local = { ...loaded, reflection: "typed", updatedAt: 10 };
+  const stored: Journal = { ...loaded, final: { ...ref("theirs.png", 3), fileElsewhere: true }, updatedAt: 20 };
+  const out = mergeJournalCopies(loaded, local, stored);
+  assert.equal(out.final?.name, "theirs.png");
+  assert.equal(out.final?.fileElsewhere, true);
+  assert.equal(out.reflection, "typed");
+});

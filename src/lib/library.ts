@@ -88,13 +88,15 @@ export const serializeLibrary = (doc: LibraryDoc): string => JSON.stringify(doc)
 // The merged copy marks every file as living elsewhere. Where this device does hold the file, keep it that way.
 const keepItem = (m: TasteItem, local: TasteItem[] | undefined): TasteItem => {
   const l = local?.find((x) => x.id === m.id);
-  if (!m.fileElsewhere || !l || l.fileElsewhere) return m;
+  // Knowing the item isn't enough: its file (or link picture) may have been added on the other device since.
+  if (!m.fileElsewhere || !l || l.fileElsewhere || !itemHasFile(l)) return m;
   const { fileElsewhere: _gone, ...rest } = m;
   return rest;
 };
 const keepAsset = (m: Asset, local: Asset[] | undefined): Asset => {
   const l = local?.find((x) => x.id === m.id);
-  if (!m.fileElsewhere || !l || l.fileElsewhere) return m;
+  // A different name means the other device attached its own file to the same asset.
+  if (!m.fileElsewhere || !l || l.fileElsewhere || !l.hasFile || l.fileName !== m.fileName) return m;
   const { fileElsewhere: _gone, ...rest } = m;
   return rest;
 };
