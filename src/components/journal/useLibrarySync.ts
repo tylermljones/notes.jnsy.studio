@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { onSyncStateChange, syncStateChanged } from "@/lib/libraryEvents";
 import { LibrarySync, type LibrarySyncStatus } from "@/lib/librarySync";
+import { createUploader } from "@/lib/pictureSync";
 import { clearSyncState, getSyncState } from "@/lib/syncState";
 
 /**
@@ -16,6 +17,7 @@ export function useLibrarySync(): LibrarySyncStatus | null {
     let cancelled = false;
     let sync: LibrarySync | null = null;
     let runningKey: string | null = null;
+    const upload = createUploader();
 
     const check = async () => {
       const state = await getSyncState().catch(() => null);
@@ -37,7 +39,7 @@ export function useLibrarySync(): LibrarySyncStatus | null {
           // Tell the menu the record is gone, so it stops saying sync is on.
           syncStateChanged();
         });
-      });
+      }, { onSynced: () => void upload(key) });
     };
 
     void check();

@@ -352,6 +352,32 @@ test("stopLibrarySync keeps the record when the room can't be deleted, clears it
   assert.equal(await getSyncState(), null);
 });
 
+test("stopLibrarySync shows what the server says went wrong", async () => {
+  const d = await getDb();
+  await d.clear("syncState");
+  const key = newSyncKey();
+  await startLibrarySync(key);
+  const said = "Couldn't delete your synced pictures. Try stopping sync again.";
+  const refused = (async () => new Response(JSON.stringify({ error: said }), { status: 503 })) as unknown as typeof fetch;
+  await assert.rejects(stopLibrarySync(refused), { message: said });
+  assert.equal((await getSyncState())?.key, key);
+});
+
+test("LibrarySync calls onSynced after each synced cycle, and not otherwise", async () => {
+  const s = server();
+  const key = newSyncKey();
+  const a = device(key, s.fetch, lib(journal("one", "j1")));
+  let synced = 0;
+  s.state.down = true;
+  const ls = new LibrarySync(key, () => {}, { fetch: s.fetch, port: a.port, state: a.state, pollMs: 20, onSynced: () => synced++ });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(synced, 0);
+  s.state.down = false;
+  await new Promise((r) => setTimeout(r, 150));
+  ls.stop();
+  assert.ok(synced >= 2, `called ${synced} times`);
+});
+
 test("the real store works as the port", async () => {
   const d = await getDb();
   for (const st of ["journals", "groups", "files"] as const) await d.clear(st);

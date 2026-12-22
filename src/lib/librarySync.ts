@@ -128,7 +128,11 @@ export async function syncLibraryOnce(deps: SyncDeps): Promise<SyncOutcome> {
   return { kind: "busy" };
 }
 
-export type LibrarySyncOptions = Partial<Pick<SyncDeps, "fetch" | "port" | "state">> & { pollMs?: number };
+export type LibrarySyncOptions = Partial<Pick<SyncDeps, "fetch" | "port" | "state">> & {
+  pollMs?: number;
+  /** Called after each cycle that ends with both copies agreeing, so the room is known to exist. */
+  onSynced?: () => void;
+};
 
 const hidden = () => typeof document !== "undefined" && document.hidden;
 const online = () => (typeof navigator === "undefined" ? true : navigator.onLine);
@@ -215,6 +219,7 @@ export class LibrarySync {
       if (out.kind === "synced") {
         this.misses = 0;
         this.report({ kind: "synced", at: Date.now() });
+        this.opts.onSynced?.();
         return this.pollMs;
       }
       // Blocked or busy: still working on it, so not "offline".
@@ -259,7 +264,10 @@ export async function stopLibrarySync(fetchFn: typeof fetch = globalThis.fetch.b
     const keys = syncKeys(have.key);
     const res = await fetchFn(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => null);
     // Keep the record if the server wasn't reached, so "stop" can be tried again and other devices aren't left syncing.
-    if (!res || !(res.ok || res.status === 404)) throw new Error("Couldn't stop sync. Check you're online and try again.");
+    if (!res || !(res.ok || res.status === 404)) {
+      const said = ((await res?.json().catch(() => null)) as { error?: unknown } | null | undefined)?.error;
+      throw new Error(typeof said === "string" ? said : "Couldn't stop sync. Check you're online and try again.");
+    }
   }
   await clearSyncState();
   syncStateChanged();
