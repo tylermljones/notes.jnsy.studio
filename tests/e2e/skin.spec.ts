@@ -44,6 +44,21 @@ test("blue bar on the start screen and in a journal, with a visible focus ring",
   await expect(link).toHaveCSS("outline-color", "rgb(255, 255, 255)");
 });
 
+test("a file dropped on the blue bar does not replace the app", async ({ page }) => {
+  await page.goto("/");
+  const bar = page.getByRole("navigation", { name: "Site" });
+  for (const type of ["dragover", "drop"]) {
+    // Polled because the handlers only exist once React has hydrated the page.
+    await expect
+      .poll(() => bar.evaluate((el, t) => {
+        const event = new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+        el.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, type), { message: type })
+      .toBe(true);
+  }
+});
+
 test("timecode labels are decoration only, never part of a heading or button name", async ({ page, context }) => {
   await openSectionsByDefault(context);
   await page.goto("/");

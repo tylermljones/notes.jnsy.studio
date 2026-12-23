@@ -179,6 +179,7 @@ src/
   components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen: journals, plus the older audio-notes flow (drop zone, recent sessions)
   lib/useOnline.ts         Hook for the browser's online/offline state
+  components/SiteBar.tsx   The blue bar on every page that links back to jnsy.studio
   components/AppUpdate.tsx Registers the offline worker and shows the "New version ready." prompt
   app/manifest.ts          Web app manifest (name, colours, icons)
 public/icons/              App icons (made by scripts/make-icons.mjs)
