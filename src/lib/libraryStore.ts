@@ -2,6 +2,7 @@
 // and write a merged document back in without losing files that only exist here.
 
 import { deleteProject, getDb } from "./db.ts";
+import { isDemo } from "./demo.ts";
 import type { Journal } from "./journal.ts";
 import { fromLibrary, resolve, toLibrary, type LibraryDoc } from "./library.ts";
 import { isEditorDirty, remoteApplied } from "./libraryEvents.ts";
@@ -11,7 +12,8 @@ export async function readLibrary(): Promise<LibraryDoc> {
   const tx = d.transaction(["journals", "groups"]);
   const [journals, groups] = await Promise.all([tx.objectStore("journals").getAll(), tx.objectStore("groups").getAll()]);
   await tx.done;
-  return toLibrary(journals, groups);
+  // The example is this browser's own copy and never goes to another device.
+  return toLibrary(journals.filter((j) => !isDemo(j)), groups);
 }
 
 // JSON.stringify depends on key order, so sort keys before comparing.
@@ -43,7 +45,8 @@ export async function applyLibrary(merged: LibraryDoc, expected?: LibraryDoc): P
   const files = tx.objectStore("files");
   const { journals: want, groups: wantGroups } = fromLibrary(merged);
 
-  const local = new Map((await journals.getAll()).map((j) => [j.id, j]));
+  // Left out here too, or a merge that lacks the example would delete it.
+  const local = new Map((await journals.getAll()).filter((j) => !isDemo(j)).map((j) => [j.id, j]));
   const localGroups = new Map((await groups.getAll()).map((g) => [g.id, g]));
   const wantIds = new Set(want.map((j) => j.id));
 

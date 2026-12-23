@@ -25,6 +25,10 @@ const csp = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The example journal lives at /demo but is the same single page.
+  async rewrites() {
+    return [{ source: "/demo", destination: "/" }];
+  },
   async headers() {
     return [
       {

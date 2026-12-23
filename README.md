@@ -2,6 +2,8 @@
 
 A journal for taking a creative project from first idea to release, kept in your own browser so anyone can use it with no account. Live at [notes.jnsy.studio](https://notes.jnsy.studio).
 
+To see a filled-in example, open [notes.jnsy.studio/demo](https://notes.jnsy.studio/demo). It's saved in your browser like any journal, but never synced.
+
 Each project is one long page that holds the whole process, in order: a brief, taste shopping, asset creation, an assembled draft, a critical audit, tightening up, and release and reflection. For music, the audit is the original Stem Notes tool: a waveform with timestamped notes pinned to the exact second they are about.
 
 I spent years as a music producer and engineer, so I wanted my own process written down somewhere I'd actually use it. I designed it and direct the work, and built it with Claude as the engineer. It's part of my portfolio at [jnsy.studio](https://jnsy.studio).

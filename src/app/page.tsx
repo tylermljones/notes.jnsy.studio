@@ -14,6 +14,8 @@ import { gatherDropped, gatherPicked, type Gathered } from "@/lib/gatherFiles";
 import { importStems, type ImportProgress } from "@/lib/importStems";
 import { decodeLinkHash, isNotesFileName, mergeNotes, NotesFileError, parseNotesFile, sessionMatchScore, type NotesFile } from "@/lib/exchange";
 import { mergeSummary } from "@/components/ShareMenu";
+import { DEMO_ID, DEMO_PATH } from "@/lib/demo";
+import { seedDemo } from "@/lib/seedDemo";
 import { LiveDecryptError, liveKeyFrom, liveKeys, syncKeys, syncKeyFrom, syncSession } from "@/lib/live";
 import { startLibrarySync } from "@/lib/librarySync";
 import { getSyncState } from "@/lib/syncState";
@@ -73,6 +75,15 @@ export default function Home() {
   };
 
   const engine = () => (engineRef.current ??= new Engine());
+
+  // /demo opens the filled-in example. It's the same page (see next.config), so it works offline too.
+  useEffect(() => {
+    if (location.pathname !== DEMO_PATH) return;
+    seedDemo().then(
+      () => setView({ kind: "journal", id: DEMO_ID }),
+      () => setError("Couldn't open the example. Check your connection and reload."),
+    );
+  }, []);
 
   const refresh = useCallback(async () => setProjects(await listProjects()), []);
 
@@ -242,6 +253,8 @@ export default function Home() {
         engine={engine()}
         onClose={() => {
           engine().pause();
+          // Back from the example goes to the ordinary address, so a reload doesn't reopen it.
+          if (location.pathname === DEMO_PATH) history.replaceState(null, "", "/");
           setView({ kind: "library" });
           void refresh();
         }}
