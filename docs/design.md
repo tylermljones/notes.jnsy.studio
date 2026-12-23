@@ -171,8 +171,39 @@ Needs checking on a real phone: `camera=()` blocks the camera for the whole site
 
 `tests/sketchTiming.test.ts`, `tests/sketchCard.test.ts`, `tests/wav.test.ts` (pure maths), merge and Markdown cases in the library and Markdown tests, and `tests/e2e/voiceSketch.spec.ts`, which records with Chromium's fake microphone (record, reload, click toggle with layers, notes, new card copies tempo, reordering, mic stopping by itself, cut short, 375 px, loop length, delete, offline). Real phone timing is not covered and is checked by ear.
 
+## Milestone 9: jnsy.studio skin
+
+Why: the app is part of the portfolio, so it should look like the same studio. Source: the [site preview](https://jnsy-studio-r11tm06ss-tylermljones-projects.vercel.app/), whose values match `app/globals.css` in the jnsy.studio repo at commit `32f1eaa`. The live site currently looks different.
+
+### Look
+
+- Colours: paper `#f4f3ef`, ink `#0a0a0c`, secondary text `#5c5c5c`, blue `#2a3be8` (header, links, focus, selection), red `#d92b1a` (delete and recording), dividers ink at 14% and 40%.
+- Type: IBM Plex Sans for headings and writing, VT323 only for short labels (menu, dates, section labels, clock). Loaded with `next/font`, which puts the files in the build, so offline still works.
+- Shape: square corners, thin dividers, a blue header bar holding only the jnsy.studio link.
+- Labels like `01:01 · music` above headings and journal rows. Decoration only, hidden from screen readers.
+- Waveform and audio panels stay dark (`#0a0a0c`), with amber `#f0a330` as their highlight. Stem and frequency colours don't change.
+- Light only. The dark theme is removed.
+- App icon, browser bar and splash colours change to match.
+
+Mostly `globals.css`, plus `layout.tsx`, `manifest.ts`, the icons, one canvas colour in `MediaBoard.tsx` and small markup for the header and labels.
+
+### Not changing
+
+Layouts, controls, wording, saved data, sync.
+
+### Ways considered
+
+- **New skin, same layout (chosen by Tyler).** Low risk.
+- New skin and new layouts like the site's Work and Blog pages. Closer match, much more to retest.
+- The above plus the site's intro and screen effects. Gets in the way of a writing tool.
+
+### Risks
+
+Bigger type makes pages taller, which can push drag targets off screen (`groups.spec.ts` catches this). VT323 is hard to read when small, so never below 16px.
+
 ## Decision log
 
+- 2026-12-23: Restyle to match jnsy.studio as a skin only, light only. Why: it matches the site with little risk to sync, drag and drop and sketches.
 - 2026-12-22: Pictures (Milestone 6) go in a private Vercel Blob store, encrypted on the device, through our own API route. Uses the new `@vercel/blob` dependency. Why: no new account, it can't bill on the free plan, and Redis is too small. Cloudflare R2 is roomier but means a second company and set of keys.
 
 - 2026-12-22: Added a join box (paste or camera scan) for the installed app. Why: a phone's camera app always opens links in the browser, never the installed app, and iPhones can't be made to. Scanning from inside the app avoids that. Used `jsqr` (about 130 KB, no dependencies) because the browser's own QR reader only exists in Chrome on Android. Both routes feed the existing confirm panel, so nothing joins without a yes.

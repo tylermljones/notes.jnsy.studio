@@ -179,6 +179,7 @@ src/
   components/ShareMenu.tsx Share & export panel
   app/page.tsx             Start screen: journals, plus the older audio-notes flow (drop zone, recent sessions)
   lib/useOnline.ts         Hook for the browser's online/offline state
+  components/SiteBar.tsx   The blue bar on every page that links back to jnsy.studio
   components/AppUpdate.tsx Registers the offline worker and shows the "New version ready." prompt
   app/manifest.ts          Web app manifest (name, colours, icons)
 public/icons/              App icons (made by scripts/make-icons.mjs)
@@ -198,6 +199,6 @@ The DSP, stem and header code is kept pure (no browser APIs) so it can be unit t
 5. ~~Stem Notes Inbox: a VST3 plugin (JUCE, separate repo) that reads a link or `.stemnotes` file and shows the notes against the DAW playhead~~
 6. ~~Live links, in the web app and the plugin~~
 7. ~~Creative process journal: one page per project, six stages, browser-saved, export and import~~
-8. Later: a software audit, PDF export, library limits and pinning, a bundled demo session, styling to match jnsy.studio
+8. Later: a software audit, PDF export, library limits and pinning, a bundled demo session
 
 The plugin, [Stem Notes Inbox](https://github.com/tylermljones/stem-notes-inbox), is a Windows VST3: [download the latest](https://github.com/tylermljones/stem-notes-inbox/releases/latest/download/Stem-Notes-Inbox-Windows.zip).

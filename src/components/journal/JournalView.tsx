@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { STAGES, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
+import { SiteBar } from "@/components/SiteBar";
 import { AssetsStage } from "./AssetsStage";
 import { AuditStage } from "./AuditStage";
 import { downloadBlob } from "@/lib/download";
@@ -47,13 +48,16 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
 
   if (missing) {
     return (
-      <main className="journal">
-        <p className="error">That journal couldn&apos;t be found. It may have been deleted.</p>
-        <button type="button" className="link" onClick={onClose}>← Library</button>
-      </main>
+      <>
+        <SiteBar />
+        <main className="journal">
+          <p className="error">That journal couldn&apos;t be found. It may have been deleted.</p>
+          <button type="button" className="link" onClick={onClose}>← Library</button>
+        </main>
+      </>
     );
   }
-  if (!journal) return <main className="journal"><p className="muted">Opening…</p></main>;
+  if (!journal) return <><SiteBar /><main className="journal"><p className="muted">Opening…</p></main></>;
 
   const sections: Record<StageId, ReactNode> = {
     brief: <BriefStage journal={journal} update={update} />,
@@ -66,6 +70,8 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
   };
 
   return (
+    <>
+    <SiteBar />
     <main className="journal">
       <header className="journal-head">
         <button type="button" className="link" onClick={() => void flush().then(onClose)}>
@@ -106,6 +112,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
         <div className="stages">
           {STAGES.map((s) => (
             <section key={s.id} id={`stage-${s.id}`} className={`stage${folded.has(s.id) ? " folded" : ""}`} aria-labelledby={`stage-title-${s.id}`}>
+              <span className="timecode" aria-hidden="true">{s.label.toLowerCase()}</span>
               <h2 id={`stage-title-${s.id}`} className="stage-title">
                 <button
                   type="button"
@@ -127,5 +134,6 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
         </div>
       </div>
     </main>
+    </>
   );
 }

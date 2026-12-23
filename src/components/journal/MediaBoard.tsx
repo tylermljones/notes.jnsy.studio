@@ -48,7 +48,7 @@ async function composeCollage(pictures: Blob[]): Promise<Blob> {
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#f4f1ec";
+  ctx.fillStyle = "#f4f3ef";
   ctx.fillRect(0, 0, W, H);
   const bigW = Math.round(W * 0.66);
   const sideX = bigW + gap;

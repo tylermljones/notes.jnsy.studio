@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/components/Editor";
+import { SiteBar } from "@/components/SiteBar";
 import { SyncMenu } from "@/components/SyncMenu";
 import { JournalList } from "@/components/journal/JournalList";
 import { useLibrarySync } from "@/components/journal/useLibrarySync";
@@ -267,6 +268,8 @@ export default function Home() {
   const busy = view.kind === "busy";
 
   return (
+    <>
+    <SiteBar />
     <main
       className="library"
       onDragOver={(e) => {
@@ -292,9 +295,7 @@ export default function Home() {
       }}
     >
       <header className="brand">
-        <a className="home-link" href="https://jnsy.studio">
-          ← jnsy.studio
-        </a>
+        <span className="timecode" aria-hidden="true">01:00 · journals</span>
         <h1>Creative journal</h1>
         <p className="muted">Take an idea from brief to release, one page per project. Your journals are saved in this browser. They only leave it if you turn on sync, and then only as a copy the server can&apos;t read.</p>
       </header>
@@ -383,6 +384,7 @@ export default function Home() {
         </section>
       )}
     </main>
+    </>
   );
 }
 
