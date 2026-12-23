@@ -303,7 +303,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 .stages { display: flex; flex-direction: column; gap: 56px; min-width: 0; }
 .stage { scroll-margin-top: 24px; display: flex; flex-direction: column; gap: 16px; padding-top: 24px; border-top: 1px solid var(--rule); }
 .stage:first-child { border-top: 0; padding-top: 0; }
-.stage-title { font-size: 24px; color: var(--text); text-transform: none; }
+.stage-title { font-family: var(--font-sans); font-weight: 700; font-size: 24px; color: var(--text); text-transform: none; }
 .stage-content { display: flex; flex-direction: column; gap: 16px; }
 .stage-content[hidden] { display: none; }
 .fold-toggle { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 36px; width: 100%; box-sizing: border-box; }

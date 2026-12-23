@@ -70,6 +70,7 @@ test("timecode labels are decoration only, never part of a heading or button nam
   await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
   const brief = page.getByRole("heading", { level: 2, name: /Brief/ });
   await expect(brief).toHaveAccessibleName("Brief");
+  await expect(brief).toHaveCSS("font-family", /Plex/);
   await expect(page.locator(".stages .timecode").first()).toHaveAttribute("aria-hidden", "true");
 
   await page.getByRole("button", { name: "← Library" }).click();
