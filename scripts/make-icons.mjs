@@ -4,7 +4,7 @@ import { chromium } from "@playwright/test";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 
 const svg = readFileSync("src/app/icon.svg", "utf8");
-const bg = "#141210"; // same as the art's own background
+const bg = "#2a3be8"; // same as the art's own background
 mkdirSync("public/icons", { recursive: true });
 
 const browser = await chromium.launch();

@@ -11,6 +11,8 @@ test("manifest and icons are served", async ({ request }) => {
   const manifest = await res.json();
   expect(manifest.name).toBe("Creative journal, jnsy");
   expect(manifest.display).toBe("standalone");
+  expect(manifest.theme_color).toBe("#2a3be8");
+  expect(manifest.background_color).toBe("#f4f3ef");
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
   for (const icon of manifest.icons) {
     const r = await request.get(icon.src);
