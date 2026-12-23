@@ -1,6 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { watchErrors } from "./helpers";
 
+// Tall enough that nothing being dragged starts near the bottom edge. There the page auto-scrolls mid-drag,
+// and the drop lands somewhere other than where it was aimed.
+test.use({ viewport: { width: 1280, height: 1100 } });
+
 async function makeJournal(page: Page, name: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "New journal" }).click();
