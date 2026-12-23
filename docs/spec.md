@@ -36,6 +36,10 @@ In scope: music journals get "Voice sketches" in Asset creation. Hum or sing a p
 
 Sketch names, settings and layer names sync like other journal text. The layer audio stays on the device that recorded it, like other files.
 
+## Look (Milestone 9)
+
+The app should feel like part of jnsy.studio, in the style of [this preview of the site](https://jnsy-studio-r11tm06ss-tylermljones-projects.vercel.app/) (needs a Vercel login): warm paper, a blue header, square corners and thin dividers. It is a new skin only. Layouts and behaviour stay as they are, and the site's intro animation, scan lines and blur are left out. The app becomes light only. How it is built is in [design.md](design.md).
+
 ## Out of scope
 
 - Accounts, sign-in, or sharing a journal with other people.

@@ -80,3 +80,13 @@ Built and tested; waiting on the real-phone check. Design: [2026-12-22-voice-ske
 - [ ] Tyler tries it on his real phone with headphones: three layers line up by ear, and offline works
 - [x] README and `docs/` updated to match (README Voice sketches section, spec, design.md Milestone 8 section and decisions; 2026-12-22)
 
+## Milestone 9: jnsy.studio skin
+
+Design: [design.md](design.md). Each task is checked with `npm test`, the browser tests, and screenshots on desktop and at 375 px.
+
+- [ ] Colours, fonts and square corners; dark theme removed
+- [ ] Blue header bar and `01:01` labels
+- [ ] Editor, waveform and voice sketch panels
+- [ ] App icon, browser bar and splash colours
+- [ ] README updated; Tyler looks it over on laptop and phone
+
