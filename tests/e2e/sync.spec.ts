@@ -116,3 +116,27 @@ test("both devices edit the same field offline: both versions are kept", async (
   await ctxA.close();
   await ctxB.close();
 });
+
+test("the /demo example stays on the device that opened it", async ({ browser }) => {
+  const { a, b, ctxA, ctxB, sent, errors } = await twoDevices(browser);
+
+  await a.goto("/demo");
+  await expect(a.getByLabel("Journal name")).toHaveValue("jnsy.studio (example)");
+  await a.getByRole("button", { name: "← Library" }).click();
+
+  // A real journal made afterwards gets across, so a sync has run with the example present.
+  await newJournal(a, "Night drive");
+  await expect(b.locator(".journal-open").first()).toContainText("Night drive", { timeout: 15_000 });
+  await expect(b.getByText("jnsy.studio (example)")).toHaveCount(0);
+
+  // And an incoming change doesn't delete it from the device that has it.
+  await newJournal(b, "Second thing");
+  await a.getByRole("button", { name: "← Library" }).click();
+  await expect(a.getByText("Second thing")).toBeVisible({ timeout: 15_000 });
+  await expect(a.getByText("jnsy.studio (example)")).toBeVisible();
+
+  for (const body of sent) expect(body).not.toContain("jnsy.studio");
+  expect(errors.flat()).toEqual([]);
+  await ctxA.close();
+  await ctxB.close();
+});
