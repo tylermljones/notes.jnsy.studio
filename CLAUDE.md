@@ -12,3 +12,4 @@
 - Service worker updates: any code that reacts to a new worker must handle a second open tab (it gets claimed without pressing Reload).
 - Don't use `h3` headings for new start-screen panels. `groups.spec.ts` counts every level 3 heading as a journal group.
 - Journal sections start folded. Browser tests that type into a journal need `openSectionsByDefault` (in `tests/e2e/helpers.ts`), including for any extra `browser.newContext()`. Only `folds.spec.ts` tests the real default.
+- Journal sections start folded, so anything that measures itself on screen gets 0. Re-measure when it appears (see `useFitHeight.ts`).

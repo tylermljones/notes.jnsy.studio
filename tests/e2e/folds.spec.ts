@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { SONG } from "./helpers";
 
 // No openSectionsByDefault here: this file tests the real default, where every section starts folded.
 
@@ -50,4 +51,48 @@ test("a link in the side list opens the section it jumps to", async ({ page }) =
   await page.getByRole("navigation", { name: "Stages" }).getByRole("link", { name: /Tighten up/ }).click();
   await expect(toggle(page, "5 Tighten up")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#stage-tighten .stage-content")).toBeVisible();
+});
+
+test("text boxes are full height when a folded section is opened", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Roomy");
+  await toggle(page, "Brief").click();
+  const idea = page.getByLabel("The idea");
+  const height = () => idea.evaluate((el) => (el as HTMLTextAreaElement).clientHeight);
+  const hidden = () => idea.evaluate((el) => el.scrollHeight - el.clientHeight);
+  // An empty box keeps its three rows.
+  await expect.poll(height).toBeGreaterThan(60);
+
+  await idea.fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+  await toggle(page, "Brief").click(); // fold, so the box is hidden when the journal reopens
+  await page.waitForTimeout(800); // debounced save
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await toggle(page, "Brief").click();
+  await expect(idea).toHaveValue(/eight/);
+  await expect.poll(hidden).toBeLessThanOrEqual(2); // the 2px border, which only eats padding
+  await expect.poll(height).toBeGreaterThan(150);
+});
+
+test("audit listening notes are full height when the folded section is opened", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Listen");
+  await toggle(page, "3 Assemble draft").click();
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: SONG.name, mimeType: "audio/wav", buffer: SONG.data });
+  await toggle(page, "4 Critical audit").click();
+  const lane = page.locator('#stage-audit .wave-area[data-lane="mix"]');
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+  await lane.scrollIntoViewIfNeeded();
+  const box = (await lane.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await page.keyboard.press("c");
+  const note = page.locator("#stage-audit").getByLabel("Note", { exact: true });
+  await note.fill("intro drags");
+  await toggle(page, "4 Critical audit").click();
+  await page.waitForTimeout(800); // debounced save
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(note).toHaveValue("intro drags", { timeout: 30_000 }); // loaded while still folded
+  await toggle(page, "4 Critical audit").click();
+  await expect.poll(() => note.evaluate((el) => el.clientHeight)).toBeGreaterThan(16);
 });

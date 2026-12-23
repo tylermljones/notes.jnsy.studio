@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFitHeight } from "./useFitHeight";
 import type { Note, Project } from "@/lib/db";
 import { deleteAudio, REFERENCE_KEY, saveProject } from "@/lib/db";
 import { matchGainDb } from "@/lib/dsp";
@@ -473,12 +474,7 @@ function AutoTextarea({
   placeholder?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
+  useFitHeight(ref, value);
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);

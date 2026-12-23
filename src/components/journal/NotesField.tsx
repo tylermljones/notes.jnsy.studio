@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useFitHeight } from "../useFitHeight";
 
 /** A labelled text box that grows with what's typed. */
 export function NotesField({
@@ -19,12 +20,7 @@ export function NotesField({
   rows?: number;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
+  useFitHeight(ref, value);
   return (
     <label className="field">
       <span className="field-label">{label}</span>
