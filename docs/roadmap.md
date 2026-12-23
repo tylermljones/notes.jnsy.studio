@@ -84,9 +84,10 @@ Built and tested; waiting on the real-phone check. Design: [2026-12-22-voice-ske
 
 Design: [design.md](design.md). Each task is checked with `npm test`, the browser tests, and screenshots on desktop and at 375 px.
 
-- [ ] Colours, fonts and square corners; dark theme removed
-- [ ] Blue header bar and `01:01` labels
-- [ ] Editor, waveform and voice sketch panels
-- [ ] App icon, browser bar and splash colours
-- [ ] README updated; Tyler looks it over on laptop and phone
+- [x] Colours, fonts and square corners; dark theme removed (`skin.spec.ts` dark-mode device and offline fonts tests; 2026-12-23)
+- [x] Blue header bar and `01:01` labels (`skin.spec.ts` bar, focus ring, label and file-drop tests; 2026-12-23)
+- [x] Editor, waveform and voice sketch panels (reviewer viewed the standalone editor and a voice sketch at 1280 and 375 px; not the audio panel inside the audit step; 2026-12-23)
+- [x] App icon, browser bar and splash colours (`offline.spec.ts` manifest colours; 512 and maskable icons viewed; 2026-12-23)
+- [x] README updated (layout list mentions `SiteBar`; 2026-12-23)
+- [ ] Tyler looks it over on laptop and phone
 
