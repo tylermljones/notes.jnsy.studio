@@ -2,6 +2,7 @@
 // Works in Node too, so tests can drive it with fake ports. Nothing here changes or deletes an original.
 
 import { getDb } from "./db.ts";
+import { isDemo } from "./demo.ts";
 import { getFile, putFile } from "./journalDb.ts";
 import { decryptPicture, encryptPicture, pictureId, syncKeys, type LiveKeys } from "./live.ts";
 import { picturesIn, syncedSlot, type PictureRef } from "./pictures.ts";
@@ -20,7 +21,7 @@ export type PicturePorts = {
 };
 
 const browserPorts: PicturePorts = {
-  refs: async () => (await (await getDb()).getAll("journals")).flatMap(picturesIn),
+  refs: async () => (await (await getDb()).getAll("journals")).filter((j) => !isDemo(j)).flatMap(picturesIn),
   get: getFile,
   put: putFile,
   shrink: shrinkPicture,

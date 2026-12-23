@@ -221,3 +221,4 @@ Bigger type makes pages taller, which can push drag targets off screen (`groups.
 - 2026-12-22: Header is now `microphone=(self)`, and the camera stays blocked (`camera=()`). Why: only this site's own pages need the mic, and nothing needs the camera except the join box, which is flagged above.
 - 2026-12-22: Pressing Stop mid-pass saves the take as "Layer N (cut short)" instead of discarding it. Why: a take must never be lost. Takes under 0.1 s are dropped, and Stop during the count-in saves nothing (nothing was sung yet).
 - 2026-12-22: Picture requests have their own rate limit, and downloads go two at a time. Why: a full board or a big first upload would otherwise run into the limit or stall text sync.
+- 2026-12-24: `/demo` opens a filled-in journal for jnsy.studio, served by the same page so it works offline, and left out of sync. Why: a first visit opened onto an empty list.
