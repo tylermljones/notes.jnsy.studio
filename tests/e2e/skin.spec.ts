@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openSectionsByDefault } from "./helpers";
 
 test.use({ colorScheme: "dark" });
 
@@ -29,4 +30,36 @@ test("fonts still load offline, and a phone does not scroll sideways", async ({ 
   expect(families.join()).toMatch(/Plex/i);
   expect(families.join()).toMatch(/VT323/i);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("blue bar on the start screen and in a journal, with a visible focus ring", async ({ page, context }) => {
+  await openSectionsByDefault(context);
+  await page.goto("/");
+  const bar = page.getByRole("navigation", { name: "Site" });
+  const link = bar.getByRole("link", { name: "jnsy.studio", exact: true });
+  await expect(bar).toHaveCSS("background-color", "rgb(42, 59, 232)");
+  await expect(link).toHaveAttribute("href", "https://jnsy.studio");
+  await page.keyboard.press("Tab");
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS("outline-color", "rgb(255, 255, 255)");
+});
+
+test("timecode labels are decoration only, never part of a heading or button name", async ({ page, context }) => {
+  await openSectionsByDefault(context);
+  await page.goto("/");
+  await page.getByRole("button", { name: "New journal" }).click();
+  await page.getByLabel("Journal name").fill("Night drive");
+  await page.getByRole("radio", { name: /^Music/ }).check();
+  await page.getByRole("button", { name: "Create journal" }).click();
+
+  await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
+  const brief = page.getByRole("heading", { level: 2, name: /Brief/ });
+  await expect(brief).toHaveAccessibleName("Brief");
+  await expect(page.locator(".stages .timecode").first()).toHaveAttribute("aria-hidden", "true");
+
+  await page.getByRole("button", { name: "← Library" }).click();
+  await expect(page.locator(".journal-open")).toHaveAccessibleName(/^Night drive/);
+  const label = page.locator(".journal-items .timecode");
+  await expect(label).toHaveAttribute("aria-hidden", "true");
+  await expect(label).toHaveText("music");
 });

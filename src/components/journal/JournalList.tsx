@@ -546,6 +546,7 @@ function JournalRow({
         <Grip />
       </button>
       <button type="button" className="journal-open recent-like" onClick={onOpen}>
+        <span className="timecode" aria-hidden="true">{typeLabel(j.type).toLowerCase()}</span>
         <span className="recent-name">{j.name}</span>
         <span className="muted">
           {typeLabel(j.type)} · last worked on {STAGES.find((s) => s.id === j.lastStage)?.label.toLowerCase()} · {new Date(j.updatedAt).toLocaleDateString()}

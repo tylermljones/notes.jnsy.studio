@@ -10,6 +10,7 @@ import { fullView, zoomAround, type Range, type View } from "@/lib/view";
 import { mergeNotes, type NotesFile } from "@/lib/exchange";
 import { AUDIO_ACCEPT } from "@/lib/stems";
 import { ShareMenu } from "./ShareMenu";
+import { SiteBar } from "./SiteBar";
 import { useLiveSync } from "./useLiveSync";
 import { endLive, type LiveStatus } from "@/lib/liveSync";
 import { newLiveKey } from "@/lib/live";
@@ -232,6 +233,8 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
   const open = notes.filter((n) => !n.resolved).length;
 
   return (
+    <>
+    {!embedded && <SiteBar />}
     <div
       ref={rootRef}
       className={`editor${embedded ? " embedded" : ""}`}
@@ -438,6 +441,7 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
         <span><kbd>Esc</kbd> clear selection</span>
       </footer>
     </div>
+    </>
   );
 }
 

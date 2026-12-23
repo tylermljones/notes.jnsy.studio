@@ -47,12 +47,24 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 .link:hover { color: var(--text); }
 .link.danger:hover { color: var(--danger); }
 
+/* Site bar. The ring is white and inside the bar: blue would vanish, and outside it would fall on paper. */
+.site-bar { display: flex; padding: 0 24px; background: var(--blue); }
+.site-bar a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; margin-left: -8px; font-family: var(--font-label); font-size: 20px; color: #fff; text-decoration: none; }
+.site-bar a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site-bar a:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+
+/* Decorative timecodes. The number is drawn here so it stays in step when rows are reordered. */
+.timecode { display: block; font-family: var(--font-label); font-size: 16px; line-height: 1.3; color: var(--blue); }
+.journal-items, .stages { counter-reset: timecode; }
+.journal-items .timecode, .stages .timecode { counter-increment: timecode; }
+.journal-items .timecode::before, .stages .timecode::before { content: "01:" counter(timecode, decimal-leading-zero) " · "; }
+.stages .timecode { margin-bottom: -12px; }
+
 /* Library */
-.library { max-width: 760px; margin: 0 auto; padding: 12vh 24px 80px; display: flex; flex-direction: column; gap: 32px; min-height: 100vh; }
+/* The top padding gives back the height of the site bar and label, so the drop targets don't sink down the page. */
+.library { max-width: 760px; margin: 0 auto; padding: calc(12vh - 32px) 24px 80px; display: flex; flex-direction: column; gap: 32px; min-height: calc(100vh - 44px); }
 /* A shorter line length reads better than running the full page width. */
 .brand p { margin: 10px 0 0; max-width: 62ch; line-height: 1.7; }
-.home-link { display: inline-block; margin-bottom: 14px; font-size: 12px; color: var(--text-2); text-decoration: none; transition: color .15s; }
-.home-link:hover { color: var(--accent); }
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 200px; width: 100%; border: 1px dashed var(--rule-strong); background: transparent; cursor: pointer; transition: border-color .2s, background .2s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: var(--panel); }
 .drop-title { font-size: 15px; }
@@ -233,7 +245,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 .journal-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .journal-items li { display: flex; align-items: center; gap: 12px; }
 .journal-items li > .link { flex: none; font-size: 12px; }
-.journal-open { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--rule); padding: 12px 14px; cursor: pointer; transition: border-color .15s; }
+.journal-open { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--rule); padding: 6px 14px 8px; cursor: pointer; transition: border-color .15s; }
 .journal-open:hover { border-color: var(--rule-strong); }
 .journal-open:hover .recent-name { color: var(--accent); }
 .recent-open .muted, .journal-open .muted, .file-card .muted { font-size: 16px; line-height: 1.3; }
@@ -352,7 +364,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
   .journal-head .title-input { order: -1; flex: 1 1 100%; min-width: 0; font-size: 18px; padding: 6px 0; }
   main .link, .stage-rail a { min-height: 36px; display: inline-flex; align-items: center; }
   main .link { padding: 0 2px; }
-  .home-link { display: inline-flex; align-items: center; min-height: 36px; }
+  .site-bar { padding: 0 16px; }
   .drag-handle { min-width: 36px; min-height: 36px; justify-content: center; }
   .journals-head { flex-wrap: wrap; gap: 8px 16px; }
   .journals-head .btn { white-space: nowrap; }
