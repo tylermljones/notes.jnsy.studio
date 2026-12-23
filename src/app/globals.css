@@ -374,7 +374,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 .sync-hide { margin-left: auto; }
 .sync-part { padding: 12px 0; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
 .sync-part:first-of-type { border-top: 0; }
-.sync-part .sync-title { font-size: 16px; }
+.sync-part .sync-title { font-size: 16px; font-weight: 700; }
 .sync-link-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .sync-link-row .join-input { flex: 1; min-width: 160px; width: auto; }
 .sync-warning { font-size: 12px; margin-top: 10px !important; }
@@ -383,7 +383,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 
 /* Voice sketches */
 .sketch-section { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
-.sketch-heading { margin: 0; }
+.sketch-heading { margin: 0; font-weight: 700; }
 .sketch-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--rule); background: var(--panel); }
 .sketch-head { display: flex; align-items: flex-end; gap: 12px; }
 .sketch-name { flex: 1; min-width: 0; }

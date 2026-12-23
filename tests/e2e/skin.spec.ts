@@ -10,6 +10,7 @@ test("light paper skin, even on a dark-mode device", async ({ page }) => {
   await expect(body).toHaveCSS("font-family", /IBM Plex Sans/i);
   await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await expect(page.getByRole("button", { name: "New journal" })).toHaveCSS("border-radius", "0px");
+  await expect(page.locator(".sync-part .sync-title").first()).toHaveCSS("font-weight", "700");
 });
 
 test("fonts still load offline, and a phone does not scroll sideways", async ({ page, context }) => {
