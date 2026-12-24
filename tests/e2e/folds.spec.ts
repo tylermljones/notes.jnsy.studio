@@ -10,7 +10,7 @@ async function newJournal(page: import("@playwright/test").Page, name: string) {
   await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
 }
 
-const HEADINGS = ["Brief", "1 Moodboard", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
+const HEADINGS = ["1 Moodboard", "2 Asset creation", "Brief", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 const toggle = (page: import("@playwright/test").Page, name: string) => page.getByRole("button", { name, exact: true });
 
 test("a new journal starts with every section folded", async ({ page }) => {
@@ -95,4 +95,33 @@ test("audit listening notes are full height when the folded section is opened", 
   await expect(note).toHaveValue("intro drags", { timeout: 30_000 }); // loaded while still folded
   await toggle(page, "4 Critical audit").click();
   await expect.poll(() => note.evaluate((el) => el.clientHeight)).toBeGreaterThan(16);
+});
+
+test("sections can be dragged into a new order, which is remembered", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Shuffle");
+  const headings = page.locator("main.journal h2.stage-title");
+  const centre = async (name: string) => {
+    const box = (await page.getByRole("button", { name }).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  const from = await centre("Move Brief");
+  const to = await centre("Move Moodboard");
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 10 });
+  await page.mouse.up();
+  await expect(headings).toHaveText(["Brief", "1 Moodboard", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"]);
+  await page.reload();
+  await page.locator(".journal-open").first().click();
+  await expect(headings.first()).toHaveText("Brief");
+
+  // The keyboard works too: pick up, move, drop.
+  await page.getByRole("button", { name: "Move Brief" }).focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Space");
+  await expect(headings.nth(1)).toHaveText("Brief");
 });

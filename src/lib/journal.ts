@@ -11,16 +11,32 @@ export const JOURNAL_TYPES: { id: JournalType; label: string; blurb: string }[] 
 
 export type StageId = "brief" | "taste" | "assets" | "draft" | "audit" | "tighten" | "release";
 
-/** Brief is step 0, then 1 to 6. */
-export const STAGES: { id: StageId; label: string; step: number }[] = [
-  { id: "brief", label: "Brief", step: 0 },
-  { id: "taste", label: "Moodboard", step: 1 },
-  { id: "assets", label: "Asset creation", step: 2 },
-  { id: "draft", label: "Assemble draft", step: 3 },
-  { id: "audit", label: "Critical audit", step: 4 },
-  { id: "tighten", label: "Tighten up", step: 5 },
-  { id: "release", label: "Release and reflect", step: 6 },
+/** The default order. Brief sits after the gathering, so there is something to react to before writing it. */
+export const STAGES: { id: StageId; label: string }[] = [
+  { id: "taste", label: "Moodboard" },
+  { id: "assets", label: "Asset creation" },
+  { id: "brief", label: "Brief" },
+  { id: "draft", label: "Assemble draft" },
+  { id: "audit", label: "Critical audit" },
+  { id: "tighten", label: "Tighten up" },
+  { id: "release", label: "Release and reflect" },
 ];
+
+/** The sections in a saved order. Anything unknown or repeated is dropped, and anything missing goes back in its default place. */
+export function orderStages(saved: unknown): typeof STAGES {
+  const ids: unknown[] = Array.isArray(saved) ? saved : [];
+  const out = [...new Set(ids)].flatMap((id) => STAGES.filter((s) => s.id === id));
+  STAGES.forEach((s, i) => {
+    if (!out.includes(s)) out.splice(i, 0, s);
+  });
+  return out;
+}
+
+/** Headings are numbered by position. Brief has no number. */
+export function stageTitles(stages: typeof STAGES): { id: StageId; label: string; title: string }[] {
+  let step = 0;
+  return stages.map((s) => ({ ...s, title: s.id === "brief" ? s.label : `${++step} ${s.label}` }));
+}
 
 /** A stored file. `sessionId` is the audio session (a `Project` id), music drafts only. `fileElsewhere` means the file lives on another device. */
 export type FileRef = { name: string; size: number; type: string; addedAt: number; sessionId?: string; fileElsewhere?: true };
@@ -112,7 +128,7 @@ export function newJournal(name: string, type: JournalType, now = Date.now()): J
     type,
     createdAt: now,
     updatedAt: now,
-    lastStage: "brief",
+    lastStage: "taste",
     brief: { inspiration: "", idea: "", wants: "" },
     taste: [],
     assets: [],

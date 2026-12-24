@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "test" } }));
 });
 
-const HEADINGS = ["Brief", "1 Moodboard", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
+const HEADINGS = ["1 Moodboard", "2 Asset creation", "Brief", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 
 test("make a journal, fill the brief, and it survives a reload", async ({ page }) => {
   const errors = watchErrors(page);

@@ -295,6 +295,10 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
 .title-input:hover, .title-input:focus { border-bottom-color: var(--rule-strong); outline: none; }
 .journal-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 40px; align-items: start; }
 .stage-rail { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; font-size: 17px; }
+.rail-item { display: flex; align-items: center; }
+.rail-item .drag-handle { padding: 4px 2px; }
+.rail-item a { flex: 1; }
+.rail-item.dragging { position: relative; z-index: 1; background: var(--panel); }
 .stage-rail a { display: flex; align-items: center; gap: 8px; padding: 5px 8px; color: var(--text-2); text-decoration: none; border-left: 2px solid transparent; }
 .stage-rail a:hover { color: var(--text); }
 .stage-rail a.current { color: var(--text); border-left-color: var(--accent); }
@@ -374,6 +378,7 @@ kbd { font-family: var(--font-sans); font-size: 11px; border: 1px solid var(--ru
   .journals-head .btn { white-space: nowrap; }
   /* One swipeable strip instead of five wrapped rows above the first field. */
   .stage-rail { flex-wrap: nowrap; overflow-x: auto; gap: 0; position: sticky; top: 0; z-index: 5; background: var(--bg); margin: 0 -16px; padding: 0 16px; border-bottom: 1px solid var(--rule); scrollbar-width: none; }
+  .rail-item { flex: none; }
   .stage-rail a { flex: none; white-space: nowrap; padding: 6px 12px; border-left: 0; border-bottom: 2px solid transparent; }
   .stage-rail a.current { border-bottom-color: var(--accent); }
   .stage { scroll-margin-top: 48px; }
