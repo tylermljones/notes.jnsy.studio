@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleLive, limitsFor, LIVE_LIMITS, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveRequest } from "../src/lib/liveServer.ts";
+import { handleLive, TOTAL_BYTES_KEY, limitsFor, LIVE_LIMITS, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveRequest } from "../src/lib/liveServer.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
 const keys = liveKeys(newLiveKey());
@@ -160,6 +160,23 @@ async function checkPictureCalls(store: ReturnType<typeof memoryStore>) {
   assert.equal(await store.addBytes(k.room, -5), 0);
   assert.equal(await store.addBytes(k.room, 3), 3);
   await store.clearBytes(k.room);
+  // What a room gives up comes off the site total too, and never more than it holds. Other runs share the total, so compare.
+  const before = await store.getBytes(TOTAL_BYTES_KEY);
+  const count = async (n: number) => {
+    await store.addBytes(k.room, n);
+    await store.addBytes(TOTAL_BYTES_KEY, n);
+  };
+  await count(10);
+  await store.releaseBytes(k.room, 4);
+  assert.equal(await store.getBytes(k.room), 6);
+  assert.equal(await store.getBytes(TOTAL_BYTES_KEY), before + 6);
+  await store.releaseBytes(k.room, 100);
+  assert.equal(await store.getBytes(k.room), 0);
+  assert.equal(await store.getBytes(TOTAL_BYTES_KEY), before);
+  await count(5);
+  await store.clearBytes(k.room);
+  await store.clearBytes(k.room);
+  assert.equal(await store.getBytes(TOTAL_BYTES_KEY), before);
   await store.delete(k.room, "hash");
 }
 
