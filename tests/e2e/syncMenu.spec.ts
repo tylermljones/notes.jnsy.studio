@@ -166,6 +166,8 @@ test("join screen: the camera opens and closes, and the panel goes once sync is 
   const box = page.getByRole("region", { name: "Join sync from another device" });
   await box.getByRole("button", { name: "Scan QR code" }).click();
   await expect(box.getByTestId("join-video")).toBeVisible();
+  // The box shows before the camera answers, so wait for real frames: a blocked camera has none.
+  await expect.poll(() => box.getByTestId("join-video").evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0);
   await expect(box.getByText("Point the camera at the QR code")).toBeVisible();
   await box.getByRole("button", { name: "Close camera" }).click();
   await expect(box.getByTestId("join-video")).toHaveCount(0);

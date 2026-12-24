@@ -11,6 +11,8 @@ test("microphone is allowed on this site only", async ({ request }) => {
   expect(policy).not.toContain("microphone=()");
   // Opening the mic must not loosen the other locked-down features.
   expect(policy).toContain("geolocation=()");
+  // The join box scans QR codes, so our own pages need the camera too.
+  expect(policy).toContain("camera=(self)");
 });
 
 async function newMusicJournal(page: Page, name: string) {
