@@ -1,5 +1,7 @@
 # Gotchas
 
+- Sync and live clients retry every 5 s after any error, so a server limit must not count refused attempts.
+- `addBytes(room, 0)` writes a Redis key that never expires. Read with `getBytes`, and only write after checking the token.
 - Files that `npm test` imports run under Node's type stripping: no constructor parameter properties (`constructor(private x)`), use plain fields.
 - Journal sync: after applying a merge locally, save the new base before uploading. Otherwise a failed upload re-merges the same clash and nests "Other version" blocks.
 - `useJournal` keeps its own copy of the journal and writes it all back on save. Anything else that changes journals (sync) must go through its merge-on-save, or edits get reverted.
