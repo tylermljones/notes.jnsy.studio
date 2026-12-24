@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - New rooms: 5 per address per day, counted apart for sync and live.
-- Ceiling: 10 sync rooms, 30 live rooms. Fits a 30 MB Redis at the size caps.
+- Ceiling: 6 sync rooms, 20 live rooms (lowered after review so full-size rooms fit a 30 MB Redis).
 - Site-wide synced pictures: 900 MB (the free Blob store is 1 GB).
 - Existing rooms keep reading and writing when a limit is reached.
 - No creation caps with `LIVE_STORE=memory` (browser tests make many rooms).
