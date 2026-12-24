@@ -94,5 +94,5 @@ Design: [design.md](design.md). Each task is checked with `npm test`, the browse
 
 ## Storage limits (security check, 2026-12-25)
 
-- [x] Ceilings on new rooms and total pictures (`tests/liveServer.test.ts`, `tests/pictureServer.test.ts`; `npm test` 299 pass, 4 skipped; `npm run test:e2e` 87 pass; in-memory store only; 2026-12-25)
+- [x] Ceilings on new rooms and total pictures (`tests/liveServer.test.ts`, `tests/pictureServer.test.ts`; `npm test` 302 pass, 4 skipped; reviewed by a fresh agent and its three bugs fixed with a test each; `npm run test:e2e` 87 pass; in-memory store only; 2026-12-25)
 - [ ] The same limits checked against a real Redis (`REDIS_TEST_URL`)

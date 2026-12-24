@@ -351,3 +351,24 @@ test("picture total: one limit across every room, given back when sync stops", a
   assert.equal(await deleteRoomPictures(rooms, pictures, keys.room, `Bearer ${keys.writeToken}`), true);
   assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), MAX_TOTAL_PICTURE_BYTES - 3);
 });
+
+test("stop sync on a room that doesn't exist stores nothing", async () => {
+  const rooms = await withRooms(keys);
+  const writes: string[] = [];
+  const watched: LiveStore = { ...rooms, addBytes: async (room, n) => (writes.push(room), rooms.addBytes(room, n)) };
+  const res = await handleSync(watched, memoryPictures(), { method: "DELETE", room: other.room, have: null, authorization: `Bearer ${other.writeToken}`, body: async () => null, address: "x" });
+  assert.equal(res.status, 404);
+  assert.deepEqual(writes, []);
+});
+
+test("picture total: stopping a room many times at once gives its bytes back once", async () => {
+  const rooms = await withRooms(keys, other);
+  const pictures = memoryPictures();
+  await handlePicture(rooms, pictures, req("PUT", { body: async () => new Uint8Array(1000) }));
+  await handlePicture(rooms, pictures, req("PUT", { room: other.room, authorization: `Bearer ${other.writeToken}`, body: async () => new Uint8Array(4000) }));
+  await Promise.all(Array.from({ length: 4 }, () => deleteRoomPictures(rooms, pictures, keys.room, `Bearer ${keys.writeToken}`)));
+  assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), 4000);
+  // An upload that fails after its room was cleared takes nothing more off.
+  await rooms.releaseBytes(keys.room, 1000);
+  assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), 4000);
+});

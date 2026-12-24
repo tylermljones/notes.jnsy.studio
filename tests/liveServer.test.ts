@@ -188,7 +188,8 @@ const update = { json: { blob: "def", baseVersion: 1 } };
 test("new rooms: each address gets a few a day, existing rooms keep working", async () => {
   let now = 0;
   const store = memoryStore(() => now);
-  const put = (r: ReturnType<typeof room>, extra: typeof create) => handleLive(store, r("PUT", extra), SYNC_LIMITS);
+  // No ceiling here, so only the daily rule is being tested.
+  const put = (r: ReturnType<typeof room>, extra: typeof create) => handleLive(store, r("PUT", extra), { ...SYNC_LIMITS, maxRooms: undefined });
   const first = room();
   assert.equal((await put(first, create)).status, 200);
   for (let i = 1; i < SYNC_LIMITS.newPerDay!; i++) assert.equal((await put(room(), create)).status, 200);
@@ -248,4 +249,16 @@ test("storage limits: real Redis store", { skip: !process.env.REDIS_TEST_URL }, 
   await c.del(`${prefix}:rooms`);
   await c.quit();
   await store.close!();
+});
+
+test("new rooms: being refused because it's full doesn't use up the day's allowance", async () => {
+  const store = memoryStore();
+  const put = (r: ReturnType<typeof room>) => handleLive(store, r("PUT", create), SYNC_LIMITS);
+  const rooms = Array.from({ length: SYNC_LIMITS.maxRooms! }, (_, i) => room(`a${i}`));
+  for (const r of rooms) await put(r);
+  const late = room("late");
+  // The app retries every 5 seconds.
+  for (let i = 0; i < 20; i++) assert.equal((await put(late)).status, 507);
+  await handleLive(store, rooms[0]("DELETE"), SYNC_LIMITS);
+  assert.equal((await put(late)).status, 200);
 });
