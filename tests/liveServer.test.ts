@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleLive, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveRequest } from "../src/lib/liveServer.ts";
+import { handleLive, limitsFor, LIVE_LIMITS, MAX_BLOB_CHARS, memoryStore, RATE_LIMIT_PER_MINUTE, ROOM_TTL_SECONDS, SYNC_LIMITS, SYNC_MAX_BLOB_CHARS, type LiveRequest } from "../src/lib/liveServer.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
 const keys = liveKeys(newLiveKey());
@@ -171,5 +171,81 @@ test("sync server: Redis token hash and picture byte count", { skip: !process.en
   const { redisUrlStore } = await import("../src/lib/liveServer.ts");
   const store = redisUrlStore(process.env.REDIS_TEST_URL!, "sync");
   await checkPictureCalls(store);
+  await store.close!();
+});
+
+// ---- Storage limits ----
+
+/** A request against a brand new room, as a stranger filling storage would make it. */
+function room(address = "maker") {
+  const k = liveKeys(newLiveKey());
+  return (method: string, extra: Partial<LiveRequest> & { json?: unknown } = {}) =>
+    req(method, { room: k.room, authorization: `Bearer ${k.writeToken}`, address, ...extra });
+}
+const create = { json: { blob: "abc", baseVersion: 0 } };
+const update = { json: { blob: "def", baseVersion: 1 } };
+
+test("new rooms: each address gets a few a day, existing rooms keep working", async () => {
+  let now = 0;
+  const store = memoryStore(() => now);
+  const put = (r: ReturnType<typeof room>, extra: typeof create) => handleLive(store, r("PUT", extra), SYNC_LIMITS);
+  const first = room();
+  assert.equal((await put(first, create)).status, 200);
+  for (let i = 1; i < SYNC_LIMITS.newPerDay!; i++) assert.equal((await put(room(), create)).status, 200);
+  assert.deepEqual(await put(room(), create), { status: 429, json: { error: SYNC_LIMITS.messages.tooManyNew } });
+  assert.equal((await put(first, update)).status, 200);
+  assert.equal((await put(room("someone else"), create)).status, 200);
+  now += 24 * 60 * 60 * 1000;
+  assert.equal((await put(room(), create)).status, 200);
+});
+
+test("room ceiling: full refuses new rooms only, and stopping one frees its place", async () => {
+  const store = memoryStore();
+  const put = (r: ReturnType<typeof room>, extra: typeof create) => handleLive(store, r("PUT", extra), SYNC_LIMITS);
+  const rooms = Array.from({ length: SYNC_LIMITS.maxRooms! }, (_, i) => room(`a${i}`));
+  for (const r of rooms) assert.equal((await put(r, create)).status, 200);
+  assert.deepEqual(await put(room("late"), create), { status: 507, json: { error: SYNC_LIMITS.messages.full } });
+  assert.equal((await put(rooms[0], update)).status, 200);
+  // A link stopped elsewhere still says so, not "full".
+  assert.equal((await put(room("gone"), update)).status, 410);
+  assert.equal((await handleLive(store, rooms[0]("DELETE"), SYNC_LIMITS)).status, 204);
+  assert.equal((await put(room("late"), create)).status, 200);
+});
+
+test("room ceiling: an expired live room frees its place", async () => {
+  let now = 0;
+  const store = memoryStore(() => now);
+  const put = (address: string) => handleLive(store, room(address)("PUT", create));
+  for (let i = 0; i < LIVE_LIMITS.maxRooms!; i++) assert.equal((await put(`a${i}`)).status, 200);
+  assert.equal((await put("late")).status, 507);
+  now += ROOM_TTL_SECONDS * 1000;
+  assert.equal((await put("late")).status, 200);
+});
+
+test("creation limits are dropped for the memory store the browser tests use", () => {
+  assert.equal(limitsFor({ LIVE_STORE: "memory" }, SYNC_LIMITS).maxRooms, undefined);
+  assert.equal(limitsFor({ LIVE_STORE: "memory" }, SYNC_LIMITS).newPerDay, undefined);
+  assert.equal(limitsFor({ NODE_ENV: "production" }, SYNC_LIMITS), SYNC_LIMITS);
+});
+
+test("storage limits: real Redis store", { skip: !process.env.REDIS_TEST_URL }, async () => {
+  const { redisUrlStore } = await import("../src/lib/liveServer.ts");
+  const { createClient } = await import("redis");
+  const c = createClient({ url: process.env.REDIS_TEST_URL });
+  await c.connect();
+  const prefix = `cap${Date.now()}`;
+  const store = redisUrlStore(process.env.REDIS_TEST_URL!, prefix);
+  const limits = { ...SYNC_LIMITS, maxRooms: 2, newPerDay: 3 };
+  const put = (r: ReturnType<typeof room>, extra: typeof create) => handleLive(store, r("PUT", extra), limits);
+  const [a, b] = [room(`${prefix}a`), room(`${prefix}a`)];
+  assert.equal((await put(a, create)).status, 200);
+  assert.equal((await put(b, create)).status, 200);
+  assert.equal((await put(room(`${prefix}b`), create)).status, 507);
+  assert.equal((await put(a, update)).status, 200);
+  assert.equal((await handleLive(store, a("DELETE"), limits)).status, 204);
+  assert.equal((await put(room(`${prefix}a`), create)).status, 200);
+  assert.equal((await put(room(`${prefix}a`), create)).status, 429);
+  await c.del(`${prefix}:rooms`);
+  await c.quit();
   await store.close!();
 });

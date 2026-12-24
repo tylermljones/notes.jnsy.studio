@@ -85,7 +85,8 @@ This needs one new dependency, `@vercel/blob`, and a private Blob store connecte
 ### Limits and risks
 
 - Upload cap of 1 MB per picture and 200 MB per sync link. Sending a picture again counts again, so the total can read high.
-- Anyone can make a sync link on the live site, so a stranger could fill the free storage. On the free plan the damage is that pictures stop syncing for 30 days. Nothing is billed and text is unaffected.
+- Anyone can make a sync or live link on the live site, so there are ceilings (`liveServer.ts`, `pictures.ts`): 10 sync rooms, 30 live rooms, 5 new rooms of each kind per address per day, and 900 MB of pictures across all links. A stranger can use up the places and stop new links being made, but can't fill storage or stop existing links working. Rooms made before the ceilings aren't counted until they're next written, and picture bytes stored before then aren't in the total.
+- Not capped: the free picture store's monthly upload and download allowances. A stranger could use them up, and pictures would stop syncing for up to 30 days.
 - A picture deleted from a journal stays in storage (encrypted) until sync is stopped. Deleting it safely is fiddly, because an edit on the other device can bring the item back.
 - More than 2,000 pictures in one month, say from a very large first upload, would hit the upload limit.
 
@@ -223,3 +224,4 @@ Bigger type makes pages taller, which can push drag targets off screen (`groups.
 - 2026-12-24: `/demo` opens a filled-in journal for jnsy.studio, served by the same page so it works offline, and left out of sync. Why: a first visit opened onto an empty list.
 - 2026-12-24: "Taste shopping" is now "Moodboard". The saved data still calls it `taste`, and old Markdown files with the old heading still import. Why: the old name didn't say what the section is.
 - 2026-12-24: Something dragged onto a board with a web address is saved as a link, even if it also carries a picture. Why: keeping the source matters more than keeping the file, and the link preview fetches the picture anyway.
+- 2026-12-25: Ceilings on new sync and live rooms, and on total synced pictures. Why: nothing stopped a stranger filling the free storage. Tyler chose ceilings over an invite code, so strangers can still use sync.

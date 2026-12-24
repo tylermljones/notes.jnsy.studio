@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleLive, hashToken, memoryStore, RATE_LIMIT_PER_MINUTE, storeFromEnv, SYNC_LIMITS, type LiveStore } from "../src/lib/liveServer.ts";
-import { blobPictures, deleteRoomPictures, handlePicture, handleSync, memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
-import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES } from "../src/lib/pictures.ts";
+import { TOTAL_BYTES_KEY, blobPictures, deleteRoomPictures, handlePicture, handleSync, memoryPictures, PICTURE_RATE_LIMIT_PER_MINUTE, pictureStoreFromEnv, type PictureRequest, type PictureStore } from "../src/lib/pictureServer.ts";
+import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES, MAX_TOTAL_PICTURE_BYTES } from "../src/lib/pictures.ts";
 import { liveKeys, newLiveKey } from "../src/lib/live.ts";
 
 const keys = liveKeys(newLiveKey());
@@ -336,4 +336,18 @@ test("stop sync over the rate limit deletes nothing", async () => {
   assert.equal((await stop("y")).status, 204);
   assert.equal(await pictures.get(`sync/${keys.room}/${id}`), null);
   assert.equal((await stop("y")).status, 404);
+});
+
+test("picture total: one limit across every room, given back when sync stops", async () => {
+  const rooms = await withRooms(keys, other);
+  const pictures = memoryPictures();
+  await handlePicture(rooms, pictures, req("PUT"));
+  assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), 3);
+  await rooms.addBytes(TOTAL_BYTES_KEY, MAX_TOTAL_PICTURE_BYTES - 3);
+  const theirs = { room: other.room, authorization: `Bearer ${other.writeToken}` };
+  assert.equal((await handlePicture(rooms, pictures, req("PUT", theirs))).status, 507);
+  assert.equal(await rooms.addBytes(other.room, 0), 0);
+  assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), MAX_TOTAL_PICTURE_BYTES);
+  assert.equal(await deleteRoomPictures(rooms, pictures, keys.room, `Bearer ${keys.writeToken}`), true);
+  assert.equal(await rooms.addBytes(TOTAL_BYTES_KEY, 0), MAX_TOTAL_PICTURE_BYTES - 3);
 });

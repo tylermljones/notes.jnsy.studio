@@ -15,13 +15,22 @@ export type RoomLimits = {
   maxBlobChars: number;
   /** null = never expires (journal sync lasts until the user stops it). */
   ttlSeconds: number | null;
-  messages: { notSetUp: string; tooBig: string; forbidden: string; ended: string; changed: string; nothingToStop: string };
+  /** Most rooms of this kind at once. Stops a stranger filling the store; rooms that exist keep working. */
+  maxRooms?: number;
+  /** Most new rooms one address may make in a day. */
+  newPerDay?: number;
+  messages: { notSetUp: string; tooBig: string; forbidden: string; ended: string; changed: string; nothingToStop: string; tooManyNew: string; full: string };
 };
 
 export const LIVE_LIMITS: RoomLimits = {
   maxBlobChars: MAX_BLOB_CHARS,
   ttlSeconds: ROOM_TTL_SECONDS,
+  // With the size caps, both kinds of room together stay under 30 MB, the smallest free Redis.
+  maxRooms: 30,
+  newPerDay: 5,
   messages: {
+    tooManyNew: "Too many new live links from this connection today. Try again tomorrow.",
+    full: "There's no room for new live links right now. Links you already have still work.",
     notSetUp: "Live links aren't set up on this server yet.",
     tooBig: "Too many notes for one live link.",
     forbidden: "That link can't change these notes.",
@@ -34,7 +43,11 @@ export const LIVE_LIMITS: RoomLimits = {
 export const SYNC_LIMITS: RoomLimits = {
   maxBlobChars: SYNC_MAX_BLOB_CHARS,
   ttlSeconds: null,
+  maxRooms: 10,
+  newPerDay: 5,
   messages: {
+    tooManyNew: "Too many new sync links from this connection today. Try again tomorrow. Your journals are safe on this device.",
+    full: "There's no room to set up new journal sync right now. Your journals are safe on this device.",
     notSetUp: "Journal sync isn't set up on this server yet.",
     tooBig: "Your journals are too big to sync (the limit is about 1.5 MB of text). Nothing was lost; your journals are still safe on this device.",
     forbidden: "That link can't change these journals.",
@@ -43,17 +56,24 @@ export const SYNC_LIMITS: RoomLimits = {
     nothingToStop: "Nothing to stop.",
   },
 };
+/** The browser tests use the memory store and make far more rooms than a person would, so it has no creation limits. */
+export function limitsFor(env: Record<string, string | undefined>, limits: RoomLimits): RoomLimits {
+  return env.LIVE_STORE === "memory" ? { ...limits, maxRooms: undefined, newPerDay: undefined } : limits;
+}
+
 /** Requests per minute per address. Polling every 5 s uses 12. */
 export const RATE_LIMIT_PER_MINUTE = 120;
 
 export type Room = { version: number; blob: string; tokenHash: string };
 
-export type PutResult = { ok: true; version: number } | { ok: false; reason: "stale" | "forbidden"; version?: number };
+export type PutResult = { ok: true; version: number } | { ok: false; reason: "stale" | "forbidden" | "full"; version?: number };
 
 export interface LiveStore {
   get(room: string): Promise<Room | null>;
-  /** Write if the room is at `baseVersion` (0 = doesn't exist yet) and the token hash matches. */
-  put(room: string, tokenHash: string, baseVersion: number, blob: string, ttlSeconds: number | null): Promise<PutResult>;
+  /** Write if the room is at `baseVersion` (0 = doesn't exist yet) and the token hash matches. A new room is refused once there are `maxRooms`. */
+  put(room: string, tokenHash: string, baseVersion: number, blob: string, ttlSeconds: number | null, maxRooms?: number): Promise<PutResult>;
+  /** Count a new room from this address; returns the count in the current day. */
+  hitDay(address: string): Promise<number>;
   delete(room: string, tokenHash: string): Promise<boolean>;
   /** Count a request from this address; returns the count in the current minute. */
   hit(address: string): Promise<number>;
@@ -75,6 +95,7 @@ export function memoryStore(now = () => Date.now()): LiveStore {
   const rooms = new Map<string, Room & { expires: number }>();
   const hits = new Map<string, { minute: number; count: number }>();
   const bytes = new Map<string, number>();
+  const days = new Map<string, number>();
   const live = (room: string) => {
     const r = rooms.get(room);
     if (r && r.expires <= now()) rooms.delete(room);
@@ -85,11 +106,12 @@ export function memoryStore(now = () => Date.now()): LiveStore {
       const r = live(room);
       return r && { version: r.version, blob: r.blob, tokenHash: r.tokenHash };
     },
-    async put(room, tokenHash, baseVersion, blob, ttl) {
+    async put(room, tokenHash, baseVersion, blob, ttl, maxRooms) {
       const r = live(room);
       if (r && r.tokenHash !== tokenHash) return { ok: false, reason: "forbidden" };
       const version = r?.version ?? 0;
       if (version !== baseVersion) return { ok: false, reason: "stale", version };
+      if (!r && maxRooms !== undefined && [...rooms.keys()].filter(live).length >= maxRooms) return { ok: false, reason: "full" };
       rooms.set(room, { version: version + 1, blob, tokenHash, expires: ttl === null ? Infinity : now() + ttl * 1000 });
       return { ok: true, version: version + 1 };
     },
@@ -104,6 +126,12 @@ export function memoryStore(now = () => Date.now()): LiveStore {
       const h = hits.get(address);
       const count = h && h.minute === minute ? h.count + 1 : 1;
       hits.set(address, { minute, count });
+      return count;
+    },
+    async hitDay(address) {
+      const k = `${address}:${Math.floor(now() / 86_400_000)}`;
+      const count = (days.get(k) ?? 0) + 1;
+      days.set(k, count);
       return count;
     },
     async tokenHash(room) {
@@ -123,17 +151,29 @@ export function memoryStore(now = () => Date.now()): LiveStore {
 // ---- Redis ----
 
 // Compare-and-set in one step, so two writers can't both win.
+// KEYS[2] lists the rooms of this kind, scored by when each expires, so the ceiling is checked in the same step.
+// Rooms made before there was a ceiling aren't listed until they're next written.
 const PUT_SCRIPT = `
 local w = redis.call('HGET', KEYS[1], 'w')
 if w and w ~= ARGV[1] then return {-1, 0} end
 local v = tonumber(redis.call('HGET', KEYS[1], 'v') or '0')
 if v ~= tonumber(ARGV[2]) then return {0, v} end
+local max = tonumber(ARGV[5])
+if not w and max > 0 then
+  redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[7])
+  if redis.call('ZCARD', KEYS[2]) >= max then return {-2, 0} end
+end
 redis.call('HSET', KEYS[1], 'v', v + 1, 'w', ARGV[1], 'b', ARGV[3])
-if tonumber(ARGV[4]) > 0 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4])) else redis.call('PERSIST', KEYS[1]) end
+local ttl = tonumber(ARGV[4])
+if ttl > 0 then redis.call('EXPIRE', KEYS[1], ttl) else redis.call('PERSIST', KEYS[1]) end
+redis.call('ZADD', KEYS[2], ttl > 0 and tonumber(ARGV[7]) + ttl or '+inf', ARGV[6])
 return {1, v + 1}`;
 
 const DELETE_SCRIPT = `
-if redis.call('HGET', KEYS[1], 'w') == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+if redis.call('HGET', KEYS[1], 'w') == ARGV[1] then
+  redis.call('ZREM', KEYS[2], ARGV[2])
+  return redis.call('DEL', KEYS[1])
+end
 return 0`;
 
 // Add and floor at 0 in one step: a rollback can land after the count was cleared.
@@ -148,19 +188,29 @@ type Call = (command: string[]) => Promise<unknown>;
 // The prefix keeps audio rooms and journal rooms apart, so one route can never touch (or change the expiry of) the other's.
 function redisStore(call: Call, prefix: string): LiveStore {
   const key = (room: string) => `${prefix}:${room}`;
+  // Room names are 22 characters, so this can't be one.
+  const index = `${prefix}:rooms`;
   return {
     async get(room) {
       const r = (await call(["HMGET", key(room), "v", "b", "w"])) as (string | null)[];
       if (!r || r[0] === null) return null;
       return { version: Number(r[0]), blob: r[1] ?? "", tokenHash: r[2] ?? "" };
     },
-    async put(room, tokenHash, baseVersion, blob, ttl) {
-      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "1", key(room), tokenHash, String(baseVersion), blob, String(ttl ?? 0)])) as unknown[]).map(Number);
+    async put(room, tokenHash, baseVersion, blob, ttl, maxRooms) {
+      const args = [tokenHash, String(baseVersion), blob, String(ttl ?? 0), String(maxRooms ?? 0), room, String(Math.floor(Date.now() / 1000))];
+      const [status, version] = ((await call(["EVAL", PUT_SCRIPT, "2", key(room), index, ...args])) as unknown[]).map(Number);
       if (status === 1) return { ok: true, version };
+      if (status === -2) return { ok: false, reason: "full" };
       return status === -1 ? { ok: false, reason: "forbidden" } : { ok: false, reason: "stale", version };
     },
     async delete(room, tokenHash) {
-      return Number(await call(["EVAL", DELETE_SCRIPT, "1", key(room), tokenHash])) === 1;
+      return Number(await call(["EVAL", DELETE_SCRIPT, "2", key(room), index, tokenHash, room])) === 1;
+    },
+    async hitDay(address) {
+      const k = `new:${prefix}:${address}:${Math.floor(Date.now() / 86_400_000)}`;
+      const count = Number(await call(["INCR", k]));
+      if (count === 1) await call(["EXPIRE", k, "172800"]);
+      return count;
     },
     async hit(address) {
       const k = `rate:${address}:${Math.floor(Date.now() / 60_000)}`;
@@ -287,8 +337,11 @@ export async function handleLive(
     if (typeof blob !== "string" || !/^[A-Za-z0-9_-]+$/.test(blob) || typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0)
       return { status: 400, json: { error: "Bad request." } };
     if (blob.length > limits.maxBlobChars) return { status: 413, json: { error: limits.messages.tooBig } };
-    const r = await store.put(req.room, tokenHash, baseVersion, blob, limits.ttlSeconds);
+    if (limits.newPerDay && baseVersion === 0 && (await store.tokenHash(req.room)) === null && (await store.hitDay(req.address)) > limits.newPerDay)
+      return { status: 429, json: { error: limits.messages.tooManyNew } };
+    const r = await store.put(req.room, tokenHash, baseVersion, blob, limits.ttlSeconds, limits.maxRooms);
     if (r.ok) return { status: 200, json: { version: r.version } };
+    if (r.reason === "full") return { status: 507, json: { error: limits.messages.full } };
     if (r.reason === "forbidden") return { status: 403, json: { error: limits.messages.forbidden } };
     // Someone else wrote first, or the room ended (version 0) while this client was away.
     if (r.version === 0 && baseVersion > 0) return { status: 410, json: { error: limits.messages.ended } };

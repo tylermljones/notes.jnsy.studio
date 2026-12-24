@@ -3,7 +3,7 @@
 
 import { del, get, list, put } from "@vercel/blob";
 import { handleLive, hashToken, SYNC_LIMITS, type LiveRequest, type LiveResponse, type LiveStore } from "./liveServer.ts";
-import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES } from "./pictures.ts";
+import { MAX_PICTURE_BYTES, MAX_ROOM_PICTURE_BYTES, MAX_TOTAL_PICTURE_BYTES } from "./pictures.ts";
 
 /** Picture requests per minute per address, counted apart so a big first upload can't stall text sync. */
 export const PICTURE_RATE_LIMIT_PER_MINUTE = 60;
@@ -94,6 +94,34 @@ const writeToken = (authorization: string | null) => authorization?.match(/^Bear
 const refuse = (status: number, error: string): PictureResponse => ({ status, json: { error } });
 const unavailable = () => refuse(503, "Pictures can't sync right now.");
 
+/** Where the site-wide picture total is counted. Room names are 22 characters, so this can't be one. */
+export const TOTAL_BYTES_KEY = "all";
+
+/** Count an upload against its room and the whole site, or neither if it would pass a limit. */
+async function reserve(rooms: LiveStore, room: string, n: number): Promise<boolean> {
+  if ((await rooms.addBytes(room, n)) > MAX_ROOM_PICTURE_BYTES) {
+    await rooms.addBytes(room, -n);
+    return false;
+  }
+  if ((await rooms.addBytes(TOTAL_BYTES_KEY, n)) > MAX_TOTAL_PICTURE_BYTES) {
+    await release(rooms, room, n);
+    return false;
+  }
+  return true;
+}
+
+async function release(rooms: LiveStore, room: string, n: number): Promise<void> {
+  await rooms.addBytes(room, -n);
+  await rooms.addBytes(TOTAL_BYTES_KEY, -n);
+}
+
+/** After a room's pictures are deleted: give its bytes back to the site total. */
+async function forgetRoom(rooms: LiveStore, room: string): Promise<void> {
+  const n = await rooms.addBytes(room, 0);
+  if (n > 0) await rooms.addBytes(TOTAL_BYTES_KEY, -n);
+  await rooms.clearBytes(room);
+}
+
 export async function handlePicture(rooms: LiveStore | null, pictures: PictureStore | null, req: PictureRequest): Promise<PictureResponse> {
   if (!rooms || !pictures) return refuse(503, "Pictures can't sync yet.");
   // Checked before either name goes into a storage key or path.
@@ -127,16 +155,13 @@ export async function handlePicture(rooms: LiveStore | null, pictures: PictureSt
     if (bytes.length === 0) return refuse(400, "Bad request.");
     if (bytes.length > MAX_PICTURE_BYTES) return refuse(413, "That picture is too big to sync.");
     // Counted before storing, so uploads running side by side can't both slip under the cap.
-    if ((await rooms.addBytes(req.room, bytes.length)) > MAX_ROOM_PICTURE_BYTES) {
-      await rooms.addBytes(req.room, -bytes.length);
-      return refuse(507, "No room left for synced pictures.");
-    }
+    if (!(await reserve(rooms, req.room, bytes.length))) return refuse(507, "No room left for synced pictures.");
     try {
       await pictures.put(path, bytes);
     } catch (e) {
       // A timed-out upload may still have landed.
       if ((e as Error).name === "TimeoutError") await pictures.remove(path).catch(() => undefined);
-      await rooms.addBytes(req.room, -bytes.length);
+      await release(rooms, req.room, bytes.length);
       return unavailable();
     }
     // Stored, so from here the bytes stay counted whatever fails: the count is an upper bound.
@@ -145,7 +170,7 @@ export async function handlePicture(rooms: LiveStore | null, pictures: PictureSt
     if (!stopped) return { status: 204 };
     try {
       await pictures.removeRoom(req.room);
-      await rooms.clearBytes(req.room);
+      await forgetRoom(rooms, req.room);
     } catch {
       // The count is left, as the pictures may still be there.
     }
@@ -167,14 +192,14 @@ export async function deleteRoomPictures(rooms: LiveStore, pictures: PictureStor
   } catch {
     return false;
   }
-  await rooms.clearBytes(room);
+  await forgetRoom(rooms, room);
   return true;
 }
 
 /** Journal sync requests. Stopping sync takes the pictures with it, and first, so a failure can be retried while the room still exists. */
-export async function handleSync(rooms: LiveStore | null, pictures: PictureStore | null, req: LiveRequest): Promise<LiveResponse> {
+export async function handleSync(rooms: LiveStore | null, pictures: PictureStore | null, req: LiveRequest, limits = SYNC_LIMITS): Promise<LiveResponse> {
   let hadPictures = false;
-  const res = await handleLive(rooms, req, SYNC_LIMITS, async () => {
+  const res = await handleLive(rooms, req, limits, async () => {
     // handleLive only gets here with a store.
     hadPictures = (await rooms!.addBytes(req.room, 0)) > 0;
     return (await deleteRoomPictures(rooms!, pictures, req.room, req.authorization))
@@ -185,7 +210,7 @@ export async function handleSync(rooms: LiveStore | null, pictures: PictureStore
   if (req.method === "DELETE" && res.status === 204 && pictures && hadPictures) {
     try {
       await pictures.removeRoom(req.room);
-      await rooms!.clearBytes(req.room);
+      await forgetRoom(rooms!, req.room);
     } catch {
       // Sync is already stopped. Nothing to retry from.
     }
