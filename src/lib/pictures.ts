@@ -10,6 +10,8 @@ const SEAL_BYTES = 24 + 16;
 export const MAX_SHRUNK_BYTES = MAX_PICTURE_BYTES - SEAL_BYTES;
 /** Most all the pictures of one sync link may weigh together. */
 export const MAX_ROOM_PICTURE_BYTES = 200 * 1024 * 1024;
+/** Most for every sync link together: under the free store's 1 GB, past which it's switched off for a month. */
+export const MAX_TOTAL_PICTURE_BYTES = 900 * 1024 * 1024;
 
 /** Downloaded copies live under this in the `files` store, so they can't overwrite an original. */
 export const SYNCED_PREFIX = "synced/";
