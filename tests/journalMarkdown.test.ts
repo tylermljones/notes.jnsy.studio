@@ -17,7 +17,7 @@ A slow synth track.
 ### What I want
 Warm bass.
 
-## Taste shopping
+## Moodboard
 - [Cool ref](https://example.com/a) - the snare sound
 - https://example.com/b
 
@@ -137,7 +137,7 @@ test("export then import gives the same text", () => {
 test("export leaves out sections with nothing in them", () => {
   const md = journalToMarkdown(newJournal("Empty", "software"));
   assert.match(md, /^---\njournal: Empty\ntype: software\n---/);
-  assert.doesNotMatch(md, /## Taste shopping/);
+  assert.doesNotMatch(md, /## Moodboard/);
 });
 
 test("export skips items that are files, not links", () => {

@@ -33,7 +33,7 @@ Free text.
 ### What I want
 Free text.
 
-## Taste shopping
+## Moodboard
 - [Title](https://example.com) - why it's here
 
 ## Asset creation
@@ -55,7 +55,7 @@ Free text.
 
 ### Rules
 - Front matter: `journal` is the name (default "Imported journal"), `type` is `music`, `software`, `visual` or `other` (default `other`). An unknown type falls back to `other` and is reported.
-- Headings match loosely: case ignored, a leading number ignored (`## 1 Taste shopping`), and the type's own Tighten up label is accepted too. Section headings are `##`, Brief and Release sub-headings are `###`.
+- Headings match loosely: case ignored, a leading number ignored (`## 1 Moodboard`), the old name `Taste shopping` still works, and the type's own Tighten up label is accepted too. Section headings are `##`, Brief and Release sub-headings are `###`.
 - Every section is optional.
 - Free-text sections keep their text as written, trimmed.
 - Taste and Release links: `- [Title](url) - note`. The separator can be ` - ` or ` – `. A bare `- https://url` also works, with the address as the title. Only `http` and `https` links are kept (same rule as `safeUrl`). A rejected line is reported.

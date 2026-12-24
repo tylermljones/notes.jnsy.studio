@@ -10,7 +10,7 @@ async function newJournal(page: import("@playwright/test").Page, name: string) {
   await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
 }
 
-const HEADINGS = ["Brief", "1 Taste shopping", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
+const HEADINGS = ["Brief", "1 Moodboard", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 const toggle = (page: import("@playwright/test").Page, name: string) => page.getByRole("button", { name, exact: true });
 
 test("a new journal starts with every section folded", async ({ page }) => {
@@ -35,11 +35,11 @@ test("sections open and fold again, keeping what was typed", async ({ page }) =>
   await expect(page.locator("#stage-taste .stage-content")).toBeHidden();
 
   // What was opened is remembered when the journal is reopened.
-  await toggle(page, "1 Taste shopping").click();
+  await toggle(page, "1 Moodboard").click();
   await page.waitForTimeout(800); // debounced save
   await page.reload();
   await page.locator(".journal-open").first().click();
-  await expect(toggle(page, "1 Taste shopping")).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle(page, "1 Moodboard")).toHaveAttribute("aria-expanded", "true");
   await expect(toggle(page, "Brief")).toHaveAttribute("aria-expanded", "true");
   await expect(toggle(page, "2 Asset creation")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByLabel("The idea")).toHaveValue("kept while folded");

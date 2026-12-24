@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/preview*", (route) => route.fulfill({ json: { unavailable: "test" } }));
 });
 
-const HEADINGS = ["Brief", "1 Taste shopping", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
+const HEADINGS = ["Brief", "1 Moodboard", "2 Asset creation", "3 Assemble draft", "4 Critical audit", "5 Tighten up", "6 Release and reflect"];
 
 test("make a journal, fill the brief, and it survives a reload", async ({ page }) => {
   const errors = watchErrors(page);
@@ -93,6 +93,46 @@ test("mood board takes a link and an image", async ({ page }) => {
   await page.locator("#stage-taste").getByRole("button", { name: "Delete Reference site" }).click();
   await expect(page.locator("#stage-taste").getByRole("link", { name: "Reference site" })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+/** Drops what a browser hands over when something is dragged in: some text flavours and maybe a picture. */
+async function dropOnBoard(page: Page, data: Record<string, string>, picture?: string) {
+  await page.evaluate(
+    ({ data, picture, png }) => {
+      const dt = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) dt.setData(type, value);
+      if (picture) dt.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], picture, { type: "image/png" }));
+      document.querySelector("#stage-taste .media-board")!.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    },
+    { data, picture, png: PNG.toString("base64") },
+  );
+}
+
+test("something dragged in from a web page is added as a link", async ({ page }) => {
+  await page.goto("/");
+  await newJournal(page, "Mood");
+  const taste = page.locator("#stage-taste");
+
+  // A dragged web picture brings its address and a copy of itself. The address wins.
+  await dropOnBoard(page, { "text/uri-list": "https://nz.pinterest.com/pin/123/" }, "pin.png");
+  await expect(taste.getByRole("link", { name: "nz.pinterest.com" })).toHaveAttribute("href", "https://nz.pinterest.com/pin/123/");
+  await expect(taste.locator(".taste-card")).toHaveCount(1);
+
+  // A picture with no address is still saved as a picture.
+  await dropOnBoard(page, {}, "sunset.png");
+  await expect(taste.getByRole("img", { name: "sunset" })).toBeVisible();
+  await expect(taste.locator(".taste-card")).toHaveCount(2);
+
+  // Dragging a card's own link around the page must not copy it.
+  await page.evaluate(() => {
+    const link = document.querySelector("#stage-taste .taste-card a")!;
+    const dt = new DataTransfer();
+    dt.setData("text/uri-list", (link as HTMLAnchorElement).href);
+    link.dispatchEvent(new DragEvent("dragstart", { dataTransfer: dt, bubbles: true }));
+    document.querySelector("#stage-taste .media-board")!.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    link.dispatchEvent(new DragEvent("dragend", { bubbles: true }));
+  });
+  await expect(taste.locator(".taste-card")).toHaveCount(2);
 });
 
 test("mood board refuses unsafe links and non-images", async ({ page }) => {

@@ -14,7 +14,7 @@ export type StageId = "brief" | "taste" | "assets" | "draft" | "audit" | "tighte
 /** Brief is step 0, then 1 to 6. */
 export const STAGES: { id: StageId; label: string; step: number }[] = [
   { id: "brief", label: "Brief", step: 0 },
-  { id: "taste", label: "Taste shopping", step: 1 },
+  { id: "taste", label: "Moodboard", step: 1 },
   { id: "assets", label: "Asset creation", step: 2 },
   { id: "draft", label: "Assemble draft", step: 3 },
   { id: "audit", label: "Critical audit", step: 4 },

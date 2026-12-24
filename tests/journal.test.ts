@@ -19,7 +19,7 @@ test("stages run brief then 1 to 6 with the agreed labels", () => {
   assert.deepEqual(STAGES.map((s) => s.step), [0, 1, 2, 3, 4, 5, 6]);
   assert.deepEqual(STAGES.map((s) => s.label), [
     "Brief",
-    "Taste shopping",
+    "Moodboard",
     "Asset creation",
     "Assemble draft",
     "Critical audit",

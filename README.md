@@ -4,7 +4,7 @@ A journal for taking a creative project from first idea to release, kept in your
 
 To see a filled-in example, open [notes.jnsy.studio/demo](https://notes.jnsy.studio/demo). It's saved in your browser like any journal, but never synced.
 
-Each project is one long page that holds the whole process, in order: a brief, taste shopping, asset creation, an assembled draft, a critical audit, tightening up, and release and reflection. For music, the audit is the original Stem Notes tool: a waveform with timestamped notes pinned to the exact second they are about.
+Each project is one long page that holds the whole process, in order: a brief, a moodboard, asset creation, an assembled draft, a critical audit, tightening up, and release and reflection. For music, the audit is the original Stem Notes tool: a waveform with timestamped notes pinned to the exact second they are about.
 
 I spent years as a music producer and engineer, so I wanted my own process written down somewhere I'd actually use it. I designed it and direct the work, and built it with Claude as the engineer. It's part of my portfolio at [jnsy.studio](https://jnsy.studio).
 
@@ -13,7 +13,7 @@ I spent years as a music producer and engineer, so I wanted my own process writt
 One page per project, with a sticky list on the left that jumps to each section:
 
 - Brief: a "what are we working on today" picker (music, software, visual, something else), then written notes for the inspiration, the overall idea and what you want. The type decides which tools show up. Changing it never deletes anything.
-- 1 Taste shopping: a mood board of links and images (drop, paste or pick). Links must be web addresses; images are stored in the browser.
+- 1 Moodboard: links and images (drop, paste or pick). Dragging a link or picture in from another window saves it as a link. Links must be web addresses; images are stored in the browser.
 - 2 Asset creation: a list of what goes into the project, each with a reason it's there and an optional attached file.
 - 3 Assemble draft: one upload slot for the first iteration. Music takes one audio file; other types take any file.
 - 4 Critical audit: for music, the draft's RGB frequency waveform with loudness (LUFS), looping, zoom, and timestamped notes. For other types, a plain list of audit notes.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { droppedLink } from "@/lib/dropLink";
 import { embedFor } from "@/lib/embeds";
 import { itemHasFile, MAX_AUDIO_BYTES, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO_BYTES, safeUrl, type TasteItem } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
@@ -179,14 +180,30 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
       setMessage("That doesn't look like a web address. Use a link that starts with http or https, or a plain domain like example.com.");
       return;
     }
-    const id = crypto.randomUUID();
-    const typedTitle = title.trim();
-    add({ id, kind: "link", url, title: typedTitle || hostOf(url), note: note.trim(), createdAt: Date.now() });
+    addUrl(url, title.trim(), note.trim());
     setAddress("");
     setTitle("");
     setNote("");
+  };
+
+  const addUrl = (url: string, typedTitle = "", typedNote = "") => {
+    const id = crypto.randomUUID();
+    add({ id, kind: "link", url, title: typedTitle || hostOf(url), note: typedNote, createdAt: Date.now() });
     void addPreview(id, url, !typedTitle);
   };
+
+  // A drag that started on this page (a card's own picture or link) must not come back as a new item.
+  const ownDrag = useRef(false);
+  useEffect(() => {
+    const start = () => (ownDrag.current = true);
+    const end = () => (ownDrag.current = false);
+    document.addEventListener("dragstart", start);
+    document.addEventListener("dragend", end);
+    return () => {
+      document.removeEventListener("dragstart", start);
+      document.removeEventListener("dragend", end);
+    };
+  }, []);
 
   // Fetch the page's title and picture after the link is already on the board, so adding never waits on another site.
   const addPreview = async (id: string, url: string, useTheirTitle: boolean) => {
@@ -273,9 +290,19 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
       }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
-        if (e.dataTransfer.files.length) {
-          e.preventDefault();
-          e.stopPropagation();
+        // Text dragged into one of the boxes should just go in the box.
+        const inBox = e.target instanceof HTMLInputElement && !e.dataTransfer.files.length;
+        if (inBox) return;
+        // Also stops the browser leaving the journal to open whatever was dropped.
+        e.preventDefault();
+        e.stopPropagation();
+        if (ownDrag.current) return;
+        // A picture dragged from a web page brings its address too. Keep the address, so the source isn't lost.
+        const url = droppedLink(e.dataTransfer);
+        if (url) {
+          setMessage(null);
+          addUrl(url);
+        } else if (e.dataTransfer.files.length) {
           void addImages([...e.dataTransfer.files]);
         }
       }}
