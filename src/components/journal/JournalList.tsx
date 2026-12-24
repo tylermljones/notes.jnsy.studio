@@ -30,6 +30,7 @@ import {
 import { NotesField } from "./NotesField";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { Grip } from "./Grip";
 
 const typeLabel = (t: JournalType) => JOURNAL_TYPES.find((x) => x.id === t)?.label ?? t;
 
@@ -424,12 +425,6 @@ export function JournalList({ onOpen, getEngine }: { onOpen: (id: string) => voi
     </section>
   );
 }
-
-const Grip = () => (
-  <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true" fill="currentColor">
-    {[2, 8, 14].map((y) => [2, 8].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" />))}
-  </svg>
-);
 
 /** The drop area for one list of journals. An empty one says so, and can still be dropped on. */
 function Zone({ container, ids, children }: { container: string; ids: string[]; children: React.ReactNode }) {

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileKey, newJournal, safeUrl, STAGES, toolsFor } from "../src/lib/journal.ts";
+import { fileKey, newJournal, orderStages, safeUrl, STAGES, stageTitles, toolsFor } from "../src/lib/journal.ts";
 
-test("newJournal starts empty at the brief", () => {
+test("newJournal starts empty, at the moodboard", () => {
   const j = newJournal("Song", "music", 1000);
   assert.equal(j.name, "Song");
   assert.equal(j.type, "music");
@@ -10,22 +10,30 @@ test("newJournal starts empty at the brief", () => {
   assert.deepEqual([j.taste, j.assets, j.auditNotes], [[], [], []]);
   assert.equal(j.draft, null);
   assert.equal(j.final, null);
-  assert.equal(j.lastStage, "brief");
+  assert.equal(j.lastStage, "taste");
   assert.equal(j.createdAt, 1000);
   assert.match(j.id, /^[0-9a-f-]{36}$/);
 });
 
-test("stages run brief then 1 to 6 with the agreed labels", () => {
-  assert.deepEqual(STAGES.map((s) => s.step), [0, 1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(STAGES.map((s) => s.label), [
+test("by default the brief follows the gathering, and headings are numbered by position", () => {
+  assert.deepEqual(stageTitles(STAGES).map((s) => s.title), [
+    "1 Moodboard",
+    "2 Asset creation",
     "Brief",
-    "Moodboard",
-    "Asset creation",
-    "Assemble draft",
-    "Critical audit",
-    "Tighten up",
-    "Release and reflect",
+    "3 Assemble draft",
+    "4 Critical audit",
+    "5 Tighten up",
+    "6 Release and reflect",
   ]);
+});
+
+test("a saved section order survives junk and missing sections", () => {
+  const ids = (saved: unknown) => orderStages(saved).map((s) => s.id);
+  const all = STAGES.map((s) => s.id);
+  assert.deepEqual(ids(null), all);
+  assert.deepEqual(ids([...all].reverse()), [...all].reverse());
+  assert.deepEqual(ids(["nope", "taste", "taste"]), all);
+  assert.deepEqual(ids(all.filter((id) => id !== "brief")), all);
 });
 
 test("only music gets the waveform audit", () => {

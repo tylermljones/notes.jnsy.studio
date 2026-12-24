@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { STAGES, type StageId } from "@/lib/journal";
+import { STAGES, stageTitles, type StageId } from "@/lib/journal";
 import type { Engine } from "@/lib/engine";
 import { SiteBar } from "@/components/SiteBar";
 import { AssetsStage } from "./AssetsStage";
@@ -16,6 +16,7 @@ import { TasteStage } from "./TasteStage";
 import { TightenStage } from "./TightenStage";
 import { useAudioSession } from "./useAudioSession";
 import { useJournal } from "./useJournal";
+import { useSectionOrder } from "./useSectionOrder";
 
 /** One journal as one long page: every stage is a section, in order, so the whole project is visible together. */
 export function JournalView({ id, engine, onClose }: { id: string; engine: Engine; onClose: () => void }) {
@@ -44,6 +45,8 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
       // Not saving is fine; the change still works for this visit.
     }
   };
+  const [order, setOrder] = useSectionOrder();
+  const stages = stageTitles(order);
   const folded = { has: (sid: StageId) => !opened.has(sid) };
 
   if (missing) {
@@ -108,9 +111,9 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
         {saveError && <span className="error" role="alert">{saveError}</span>}
       </header>
       <div className="journal-body">
-        <StageRail journal={journal} onJump={(sid) => setStageOpen(sid, true)} />
+        <StageRail journal={journal} stages={stages} onReorder={setOrder} onJump={(sid) => setStageOpen(sid, true)} />
         <div className="stages">
-          {STAGES.map((s) => (
+          {stages.map((s) => (
             <section key={s.id} id={`stage-${s.id}`} className={`stage${folded.has(s.id) ? " folded" : ""}`} aria-labelledby={`stage-title-${s.id}`}>
               <span className="timecode" aria-hidden="true">{s.label.toLowerCase()}</span>
               <h2 id={`stage-title-${s.id}`} className="stage-title">
@@ -121,8 +124,7 @@ export function JournalView({ id, engine, onClose }: { id: string; engine: Engin
                   aria-controls={`stage-content-${s.id}`}
                   onClick={() => setStageOpen(s.id, folded.has(s.id))}
                 >
-                  {s.step > 0 ? `${s.step} ` : ""}
-                  {s.label}
+                  {s.title}
                 </button>
               </h2>
               {/* Hidden, not unmounted, so audio and unsaved typing survive a fold. */}
