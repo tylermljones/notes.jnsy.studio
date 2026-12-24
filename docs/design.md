@@ -163,9 +163,7 @@ Goal: hum or sing a part in a music journal, loop it, and layer more takes on to
 
 ### Microphone permission
 
-`next.config.ts` sends `Permissions-Policy: camera=(), microphone=(self), geolocation=(), browsing-topics=()`. `microphone=(self)` allows the mic for this site's own pages only (embedded frames still get nothing), and the browser still asks the person the first time. Camera, location and topics stay blocked. `tests/e2e/voiceSketch.spec.ts` checks the header.
-
-Needs checking on a real phone: `camera=()` blocks the camera for the whole site, and the join box (`JoinByLink.tsx`) opens the camera with `getUserMedia({ video })` to scan a sync QR code. The header was `camera=()` before this milestone, so if the scan is blocked on the live site that is the cause, and the fix is `camera=(self)`. Not tried on the live site yet.
+`next.config.ts` sends `Permissions-Policy: camera=(self), microphone=(self), geolocation=(), browsing-topics=()`. `(self)` allows the mic and camera for this site's own pages only (embedded frames still get nothing), and the browser still asks the person the first time. The camera is only for scanning a sync QR code in the join box (`JoinByLink.tsx`). Location and topics stay blocked. `tests/e2e/voiceSketch.spec.ts` checks the header, and `tests/e2e/syncMenu.spec.ts` checks the camera gives a picture.
 
 ### Tests
 
@@ -218,7 +216,10 @@ Bigger type makes pages taller, which can push drag targets off screen (`groups.
 - 2026-12-22: Delay correction is the capture window (browser-reported output and input latency) plus a per-layer nudge, with no tap calibration yet. Why: the estimate lines every layer up by the same amount, and the nudge fixes any leftover by ear. Add calibration only if the estimate is poor on Tyler's iPhone.
 - 2026-12-22: Sketches merge by id, the later side wins (but BPM, bars and loop length follow the side that has layers, or the older first layer if both do; the click and the notes merge like ordinary settings), and no "(other version)" copy is made. Why: a copy gets a new id, which would lose its link to the audio file.
 - 2026-12-22: Voice sketch rework after Tyler tried it. The loop length is always bars x BPM and the click is only a sound that can change any time. The "press Stop to set the length" mode, the per-layer nudge and "Use as draft" are gone (this replaces the delay correction decision above: there is no nudge, only the automatic latency estimate). Each card gets a notes box, and a new card copies the last card's tempo and click. Why: the length rule was confusing with the click off, the click locked after the first layer, and Tyler would rather bring the demo into step 3 himself. Song sections stay one card each rather than sections inside one sketch, to keep the saved data and sync unchanged. Revisit if playing sections end to end is wanted.
-- 2026-12-22: Header is now `microphone=(self)`, and the camera stays blocked (`camera=()`). Why: only this site's own pages need the mic, and nothing needs the camera except the join box, which is flagged above.
+- 2026-12-22: Header is now `microphone=(self)`, and the camera stays blocked (`camera=()`). Why: only this site's own pages need the mic. (The camera block stopped the join box from scanning; see 2026-12-23.)
 - 2026-12-22: Pressing Stop mid-pass saves the take as "Layer N (cut short)" instead of discarding it. Why: a take must never be lost. Takes under 0.1 s are dropped, and Stop during the count-in saves nothing (nothing was sung yet).
 - 2026-12-22: Picture requests have their own rate limit, and downloads go two at a time. Why: a full board or a big first upload would otherwise run into the limit or stall text sync.
+- 2026-12-23: The camera is allowed for this site's own pages (`camera=(self)`). Why: `camera=()` blocked "Scan QR" in the join box for everyone.
 - 2026-12-24: `/demo` opens a filled-in journal for jnsy.studio, served by the same page so it works offline, and left out of sync. Why: a first visit opened onto an empty list.
+- 2026-12-24: "Taste shopping" is now "Moodboard". The saved data still calls it `taste`, and old Markdown files with the old heading still import. Why: the old name didn't say what the section is.
+- 2026-12-24: Something dragged onto a board with a web address is saved as a link, even if it also carries a picture. Why: keeping the source matters more than keeping the file, and the link preview fetches the picture anyway.

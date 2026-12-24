@@ -34,6 +34,8 @@ const squash = (s: string) =>
 
 const SECTION_NAMES = new Map<string, Target>([
   ["brief", "brief.none"],
+  ["moodboard", "taste"],
+  // The section's old name, so files written before the rename still import.
   ["tasteshopping", "taste"],
   ["assetcreation", "assets"],
   ["assembledraft", "draft"],
@@ -208,7 +210,7 @@ export function journalToMarkdown(journal: Journal): string {
 
   const brief = [text("### Inspiration", journal.brief.inspiration), text("### Idea", journal.brief.idea), text("### What I want", journal.brief.wants)].flatMap((b) => b || []);
   section("## Brief", brief);
-  section("## Taste shopping", links(journal.taste));
+  section("## Moodboard", links(journal.taste));
   // Written like an asset so the existing import reads it back without a problem. The audio never travels in Markdown.
   const sketchLine = (k: Sketch) =>
     `- Voice sketch ${oneLine(k.name)} (${k.bpm} BPM, ${k.bars} bars${k.click ? "" : ", no click"})${k.layers.length ? `: ${k.layers.map((l) => oneLine(l.name)).join(", ")}` : ""}`;
