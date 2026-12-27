@@ -19,3 +19,10 @@ export async function saveSyncState(state: SyncState): Promise<void> {
 export async function clearSyncState(): Promise<void> {
   await (await getDb()).delete("syncState", RECORD);
 }
+
+/** Save progress only if sync is still on with the same link: another tab may have stopped or replaced it. */
+export async function saveSyncProgress(state: SyncState): Promise<void> {
+  const tx = (await getDb()).transaction("syncState", "readwrite");
+  if ((await tx.store.get(RECORD))?.key === state.key) await tx.store.put(state, RECORD);
+  await tx.done;
+}

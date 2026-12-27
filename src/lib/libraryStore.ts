@@ -35,11 +35,11 @@ export type ApplyResult = {
  * Make the stored library match `merged`. Writes go straight to the database, not through `saveJournal`,
  * so they don't count as local changes. Refuses (and writes nothing) if an open editor has unsaved edits
  * to a journal that would change, or if the stored library differs from `expected` (what the merge was
- * based on). That check runs in the same transaction as the writes, so nothing can slip in between.
+ * based on), or if sync is no longer on with `key`. Both checks run in the same transaction as the writes, so nothing can slip in between.
  */
-export async function applyLibrary(merged: LibraryDoc, expected?: LibraryDoc): Promise<ApplyResult> {
+export async function applyLibrary(merged: LibraryDoc, expected?: LibraryDoc, key?: string): Promise<ApplyResult> {
   const d = await getDb();
-  const tx = d.transaction(["journals", "groups", "files"], "readwrite");
+  const tx = d.transaction(["journals", "groups", "files", "syncState"], "readwrite");
   const journals = tx.objectStore("journals");
   const groups = tx.objectStore("groups");
   const files = tx.objectStore("files");
@@ -51,6 +51,13 @@ export async function applyLibrary(merged: LibraryDoc, expected?: LibraryDoc): P
   const wantIds = new Set(want.map((j) => j.id));
 
   if (expected && !same(toLibrary([...local.values()], [...localGroups.values()]), expected)) {
+    tx.abort();
+    await tx.done.catch(() => {});
+    return { applied: false, changed: true, changedIds: [], groupsChanged: false };
+  }
+
+  // Checked in the same transaction: a merge made for one link must not land after another tab changed it.
+  if (key !== undefined && (await tx.objectStore("syncState").get("library"))?.key !== key) {
     tx.abort();
     await tx.done.catch(() => {});
     return { applied: false, changed: true, changedIds: [], groupsChanged: false };

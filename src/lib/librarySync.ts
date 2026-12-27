@@ -9,7 +9,7 @@ import { mergeLibrary } from "./libraryMerge.ts";
 import { applyLibrary, readLibrary } from "./libraryStore.ts";
 import { flushEditors, onLocalChange, syncStateChanged } from "./libraryEvents.ts";
 import { sentPictures } from "./picturesSent.ts";
-import { clearSyncState, getSyncState, saveSyncState, type SyncState } from "./syncState.ts";
+import { clearSyncState, getSyncState, saveSyncProgress, saveSyncState, type SyncState } from "./syncState.ts";
 
 export const POLL_MS = 5000;
 const EDIT_DELAY_MS = 600;
@@ -35,12 +35,12 @@ export type LibraryPort = {
    * `applied: false` means nothing was written: an open editor has unsaved changes to an affected journal,
    * or (`changed`) the library no longer matches `expected`, so the merge is out of date.
    */
-  apply: (merged: LibraryDoc, expected: LibraryDoc) => Promise<{ applied: boolean; changed?: boolean }>;
+  apply: (merged: LibraryDoc, expected: LibraryDoc, key: string) => Promise<{ applied: boolean; changed?: boolean }>;
 };
 export type StatePort = { get: () => Promise<SyncState | null>; save: (s: SyncState) => Promise<void> };
 
 export const dbPort: LibraryPort = { flush: flushEditors, read: readLibrary, apply: applyLibrary };
-export const dbState: StatePort = { get: getSyncState, save: saveSyncState };
+export const dbState: StatePort = { get: getSyncState, save: saveSyncProgress };
 
 export type SyncDeps = { keys: LiveKeys; fetch?: typeof fetch; port?: LibraryPort; state?: StatePort };
 
@@ -50,7 +50,9 @@ export type SyncOutcome =
   /** An editor has unsaved changes; try again soon. */
   | { kind: "blocked" }
   /** Other devices kept writing first; try again soon. */
-  | { kind: "busy" };
+  | { kind: "busy" }
+  /** Sync is off, or on with a different link (changed in another tab). Nothing to do with these keys. */
+  | { kind: "off" };
 
 const url = (keys: LiveKeys) => `/api/sync/${keys.room}`;
 
@@ -72,7 +74,10 @@ export async function syncLibraryOnce(deps: SyncDeps): Promise<SyncOutcome> {
   const store = deps.state ?? dbState;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const saved = (await store.get()) ?? { key: keys.key, version: 0, base: null };
+    // Each tab runs its own loop, so another one may have stopped sync or joined a different link.
+    // Merging with that link's base would delete journals, and sending would bring a stopped copy back.
+    const saved = await store.get();
+    if (saved?.key !== keys.key) return { kind: "off" };
     // Save open editors first, so what we read is what the person sees.
     await port.flush();
     const local = await port.read();
@@ -99,7 +104,7 @@ export async function syncLibraryOnce(deps: SyncDeps): Promise<SyncOutcome> {
     if (!same(merged, local)) {
       // The store checks `local` is still what's stored, inside the same transaction as the writes,
       // so a change made while we were talking to the server is merged again rather than overwritten.
-      if (!(await port.apply(merged, local)).applied) return { kind: "blocked" };
+      if (!(await port.apply(merged, local, keys.key)).applied) return { kind: "blocked" };
       // Remember where we are before sending. If the send fails, the next cycle merges from here
       // instead of repeating this merge (which would nest "Other version" text), and a deletion
       // made meanwhile can't bring the old copy back.
@@ -111,6 +116,7 @@ export async function syncLibraryOnce(deps: SyncDeps): Promise<SyncOutcome> {
       return { kind: "synced" };
     }
 
+    if ((await store.get())?.key !== keys.key) return { kind: "off" };
     const put = await doFetch(url(keys), {
       method: "PUT",
       headers: { authorization: `Bearer ${keys.writeToken}`, "content-type": "application/json" },
@@ -217,6 +223,12 @@ export class LibrarySync {
     try {
       const out = await syncLibraryOnce({ keys: this.keys, ...this.opts });
       if (this.stopped) return this.pollMs;
+      if (out.kind === "off") {
+        this.stop();
+        // So the screen re-reads the record, and follows whatever the other tab did.
+        syncStateChanged();
+        return this.pollMs;
+      }
       if (out.kind === "synced") {
         this.misses = 0;
         this.report({ kind: "synced", at: Date.now() });
