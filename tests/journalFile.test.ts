@@ -55,3 +55,18 @@ test("sketches and their layer audio slots travel in the file", async () => {
   assert.deepEqual([...back.entries.keys()].sort(), k.layers.map((l) => sketchSlot(k.id, l.id)).sort());
   assert.deepEqual(await bytes(back.entries.get(sketchSlot(k.id, k.layers[1].id))!), new Uint8Array([1, 9, 9]));
 });
+
+test("a backup with broken list entries is refused, not saved where it would break the app and sync", async () => {
+  const good = newJournal("x", "music");
+  for (const broken of [
+    { taste: [null] },
+    { assets: ["a"] },
+    { auditNotes: [{}] },
+    { releaseItems: {} },
+    { sketches: [{ id: "s" }] },
+    { sketches: [{ id: "s", layers: [null] }] },
+  ]) {
+    const file = packJournal({ ...good, ...broken } as never, new Map(), null);
+    await assert.rejects(readJournalFile(file), JournalFileError, JSON.stringify(broken));
+  }
+});

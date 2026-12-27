@@ -39,6 +39,10 @@ export function packJournal(journal: Journal, files: Map<string, Blob>, session:
   return new Blob([length, json, ...keys.map((k) => files.get(k)!)], { type: "application/octet-stream" });
 }
 
+// Every list entry is read by its id, so one that isn't an object with an id would break the journal page and sync.
+const isList = (v: unknown): v is { id: string; layers?: unknown }[] =>
+  Array.isArray(v) && v.every((x) => !!x && typeof x === "object" && typeof x.id === "string");
+
 const looksLikeJournal = (j: unknown): j is Journal => {
   const o = j as Journal | null;
   return (
@@ -49,9 +53,11 @@ const looksLikeJournal = (j: unknown): j is Journal => {
     JOURNAL_TYPES.some((t) => t.id === o.type) &&
     !!o.brief &&
     typeof o.brief === "object" &&
-    Array.isArray(o.taste) &&
-    Array.isArray(o.assets) &&
-    Array.isArray(o.auditNotes)
+    isList(o.taste) &&
+    isList(o.assets) &&
+    isList(o.auditNotes) &&
+    (o.releaseItems === undefined || isList(o.releaseItems)) &&
+    (o.sketches === undefined || (isList(o.sketches) && o.sketches.every((k) => isList(k.layers))))
   );
 };
 
