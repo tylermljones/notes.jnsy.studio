@@ -81,3 +81,29 @@ test("an uploaded file can't run as a page of this site", async ({ page, context
   }
   expect(await page.evaluate(() => localStorage.getItem("ran"))).toBeNull();
 });
+
+test("stopping sync in one tab is not undone by another", async ({ page, context }) => {
+  await context.addInitScript(() => localStorage.setItem("stemNotes.livePollMs", "500"));
+  await page.goto("/");
+  await newSoftwareJournal(page, "App");
+  await page.getByRole("button", { name: "← Library" }).click();
+  await page.getByRole("button", { name: "Sync my journals" }).click();
+  await expect(page.getByLabel("Private sync link")).toBeVisible();
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.getByLabel("Private sync link")).toBeVisible();
+  // Let the second tab finish a cycle, so it's plainly running.
+  await second.waitForTimeout(1500);
+
+  const puts: string[] = [];
+  second.on("request", (r) => {
+    if (r.url().includes("/api/sync/") && r.method() === "PUT") puts.push(r.url());
+  });
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Stop sync" }).click();
+  await expect(page.getByRole("button", { name: "Sync my journals" })).toBeVisible();
+
+  await second.bringToFront();
+  await expect(second.getByRole("button", { name: "Sync my journals" })).toBeVisible({ timeout: 10_000 });
+  expect(puts).toEqual([]);
+});
