@@ -174,6 +174,7 @@ src/
   lib/journalFile.ts       Pure: the .journal backup container
   lib/journalBackup.ts     Export and import a journal
   lib/draft.ts             Add or remove a draft (music becomes an audio session)
+  lib/shownFile.ts         Temporary addresses for stored files, so a file can't run as a page of the site
   lib/session.ts           Open a saved audio session into the player
   components/journal/      The journal page: one component per stage, plus the stage rail
   components/Timeline.tsx  The timeline: waveform, one playhead, selection, markers
