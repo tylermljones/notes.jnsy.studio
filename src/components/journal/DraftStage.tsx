@@ -29,7 +29,8 @@ export function DraftStage({ journal, update, engine }: AudioStageProps) {
       // The old draft goes only once the new one is safely in, so a cancel or a failure keeps it.
       await removeReplacedDraft(previous, draft);
       // A new draft starts a fresh audit: the old draft's notes no longer line up with it.
-      update((j) => ({ ...j, lastStage: "draft", draft, auditNotes: [] }));
+      // With no old draft, any notes already written aren't about one, so they stay.
+      update((j) => ({ ...j, lastStage: "draft", draft, auditNotes: j.draft ? [] : j.auditNotes }));
     } catch (e) {
       if (!(e instanceof CancelledError)) setMessage(e instanceof Error && e.message ? e.message : "Couldn't read that file.");
     } finally {

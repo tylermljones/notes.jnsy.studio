@@ -1,0 +1,32 @@
+import { test, expect, type Page } from "@playwright/test";
+import { dropFiles, openSectionsByDefault, SONG } from "./helpers";
+
+test.beforeEach(({ context }) => openSectionsByDefault(context));
+
+async function newSoftwareJournal(page: Page, name: string) {
+  await page.getByRole("button", { name: "New journal" }).click();
+  await page.getByLabel("Journal name").fill(name);
+  await page.getByRole("radio", { name: /^Software/ }).check();
+  await page.getByRole("button", { name: "Create journal" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Brief" })).toBeVisible();
+}
+
+async function songWithANote(page: Page) {
+  await page.goto("/");
+  await dropFiles(page, [SONG]);
+  const lane = page.locator('.wave-area[data-lane="mix"]');
+  await expect(lane).toBeVisible({ timeout: 30_000 });
+  await lane.click();
+  await page.keyboard.press("c");
+}
+
+test("adding the first draft keeps audit notes already written", async ({ page }) => {
+  await page.goto("/");
+  await newSoftwareJournal(page, "App");
+  const audit = page.locator("#stage-audit");
+  await audit.getByRole("button", { name: "Add audit note" }).click();
+  await audit.getByLabel("Audit note 1", { exact: true }).fill("Onboarding is too long");
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: "build.zip", mimeType: "application/zip", buffer: Buffer.from("zip") });
+  await expect(page.locator("#stage-draft").getByText("build.zip")).toBeVisible();
+  await expect(audit.getByLabel("Audit note 1", { exact: true })).toHaveValue("Onboarding is too long");
+});
