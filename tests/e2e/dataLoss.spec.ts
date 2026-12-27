@@ -55,3 +55,29 @@ test("a live link that couldn't be stopped is not reported as stopped", async ({
   await expect(panel.getByText("Couldn't stop the live link")).toBeVisible();
   await expect(panel.getByLabel("Live link")).toHaveValue(link);
 });
+
+test("an uploaded file can't run as a page of this site", async ({ page, context }) => {
+  await page.goto("/");
+  await newSoftwareJournal(page, "App");
+  const script = "<script>localStorage.setItem('ran','yes')</script>";
+  await page.locator("#stage-draft").getByTestId("draft-file-input").setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from(script) });
+  await page.locator("#stage-release").getByRole("button", { name: "Draft", exact: true }).click();
+  await page.locator("#stage-release").getByTestId("release-file-input").setInputFiles({
+    name: "drawing.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">${script}</svg>`),
+  });
+  const file = page.locator("#stage-release").getByRole("link", { name: /page\.html/ });
+  const picture = page.locator("#stage-release img.release-img, #stage-release .taste-card img").first();
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((i: HTMLImageElement) => i.decode().then(() => i.naturalWidth))).toBe(10);
+  // What "open in new tab" would do with each.
+  for (const url of [await file.getAttribute("href"), await picture.getAttribute("src")]) {
+    const opened = await context.newPage();
+    await opened.goto("/icon.svg");
+    await opened.evaluate((u) => window.location.assign(u!), url).catch(() => undefined);
+    await opened.waitForTimeout(1000);
+    await opened.close();
+  }
+  expect(await page.evaluate(() => localStorage.getItem("ran"))).toBeNull();
+});

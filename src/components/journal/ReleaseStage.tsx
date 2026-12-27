@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { matchGainDb } from "@/lib/dsp";
 import { formatBytes } from "@/lib/format";
 import { analyseReference } from "@/lib/importStems";
+import { addressFor } from "@/lib/shownFile";
 import { AUDIO_FORMATS_LABEL, isAudioFileName, NOT_AUDIO_MESSAGE } from "@/lib/stems";
 import { toolsFor, type FileRef } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
@@ -25,9 +26,17 @@ export function describeLevel(diffDb: number) {
 function Preview({ blob, label, name, type }: { blob: Blob; label: string; name: string; type: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    const u = URL.createObjectURL(blob);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
+    let made: string | null = null;
+    let cancelled = false;
+    void addressFor(blob).then((u) => {
+      if (cancelled) return URL.revokeObjectURL(u);
+      made = u;
+      setUrl(u);
+    });
+    return () => {
+      cancelled = true;
+      if (made) URL.revokeObjectURL(made);
+    };
   }, [blob]);
   if (!url) return null;
   const alt = `${label}: ${name}`;

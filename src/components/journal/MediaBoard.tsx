@@ -5,6 +5,7 @@ import { droppedLink } from "@/lib/dropLink";
 import { embedFor } from "@/lib/embeds";
 import { itemHasFile, MAX_AUDIO_BYTES, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO_BYTES, safeUrl, type TasteItem } from "@/lib/journal";
 import { deleteFile, getFile, putFile } from "@/lib/journalDb";
+import { addressFor } from "@/lib/shownFile";
 import { AUDIO_ACCEPT, isAudioFileName } from "@/lib/stems";
 import { useOnline } from "@/lib/useOnline";
 import { watchSyncedPicture } from "./useSyncedPicture";
@@ -140,7 +141,7 @@ export function MediaBoard({ journalId, items, onItems, slotPrefix, intro, allow
         if (stored) {
           // A PDF is always shown as a PDF, whatever a backup file claims it is, so it can never run as a page.
           const blob = kind === "pdf" ? new Blob([stored], { type: "application/pdf" }) : stored;
-          const url = URL.createObjectURL(blob);
+          const url = await addressFor(blob);
           created.current.push(url);
           next.set(id, url);
         }
