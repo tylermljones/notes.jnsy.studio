@@ -1,6 +1,7 @@
 import { deleteProject, getDb } from "./db.ts";
 import { localChanged } from "./libraryEvents.ts";
 import { fileKey, type Journal, type JournalType, type StageId } from "./journal.ts";
+import { mergeJournalCopies, sameJournal } from "./journalMerge.ts";
 import { SYNCED_PREFIX } from "./pictures.ts";
 
 export type JournalSummary = {
@@ -37,6 +38,20 @@ export const saveJournal = (j: Journal) =>
   guard(async () => {
     await (await getDb()).put("journals", j);
     localChanged();
+  });
+
+/**
+ * Save the editor's copy, merging in anything stored since it was `loaded` (sync, or another tab) rather than
+ * reverting it. One transaction, so nothing can land between the read and the write. Returns what was stored.
+ */
+export const saveEdited = (loaded: Journal | null, local: Journal) =>
+  guard(async () => {
+    const tx = (await getDb()).transaction("journals", "readwrite");
+    const stored = await tx.store.get(local.id);
+    const next = stored && loaded && !sameJournal(stored, loaded) ? mergeJournalCopies(loaded, local, stored) : local;
+    await Promise.all([tx.store.put(next), tx.done]);
+    localChanged();
+    return next;
   });
 
 /**

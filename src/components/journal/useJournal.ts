@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Journal } from "@/lib/journal";
 import { onRemoteApplied, registerEditor } from "@/lib/libraryEvents";
-import { loadJournal, saveJournal, StorageFullError } from "@/lib/journalDb";
-import { mergeJournalCopies, sameJournal } from "@/lib/journalMerge";
+import { loadJournal, saveEdited, StorageFullError } from "@/lib/journalDb";
+import { mergeJournalCopies } from "@/lib/journalMerge";
 
 export type UpdateJournal = (fn: (j: Journal) => Journal) => void;
 
@@ -24,30 +24,31 @@ export function useJournal(id: string) {
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flush = useCallback(async () => {
+  // Saves run one at a time, so each one starts from what the last one stored.
+  const saving = useRef<Promise<void>>(Promise.resolve());
+
+  const save = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     if (!dirty.current || !latest.current) return;
     dirty.current = false;
     try {
-      let toSave = latest.current;
-      // A remote change may have been stored since we loaded; merge it in rather than revert it.
-      const stored = await loadJournal(id);
-      if (stored && loaded.current && !sameJournal(stored, loaded.current)) {
-        const sent = toSave;
-        toSave = mergeJournalCopies(loaded.current, sent, stored);
-        // Anything typed during the await is kept on top, and saved next time.
-        latest.current = latest.current === sent ? toSave : mergeJournalCopies(sent, latest.current as Journal, toSave);
+      const sent = latest.current;
+      const saved = await saveEdited(loaded.current, sent);
+      loaded.current = saved;
+      // A remote change was merged in. Anything typed during the save is kept on top, and saved next time.
+      if (saved !== sent) {
+        latest.current = latest.current === sent ? saved : mergeJournalCopies(sent, latest.current as Journal, saved);
         setJournal(latest.current);
       }
-      await saveJournal(toSave);
-      loaded.current = toSave;
       setSaveError(null);
     } catch (e) {
       dirty.current = true;
       setSaveError(e instanceof StorageFullError ? e.message : "Couldn't save. Your browser may be blocking storage.");
     }
-  }, [id]);
+  }, []);
+
+  const flush = useCallback(() => (saving.current = saving.current.then(save)), [save]);
 
   useEffect(() => {
     let cancelled = false;
