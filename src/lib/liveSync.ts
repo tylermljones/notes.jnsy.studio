@@ -37,10 +37,12 @@ async function putLive(keys: LiveKeys, file: NotesFile, baseVersion: number) {
   });
 }
 
-/** Stop sharing for everyone. */
-export async function endLive(key: string) {
+/** Stop sharing for everyone. False if the server copy couldn't be removed. */
+export async function endLive(key: string): Promise<boolean> {
   const keys = liveKeys(key);
-  await fetch(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => undefined);
+  const res = await fetch(url(keys), { method: "DELETE", headers: { authorization: `Bearer ${keys.writeToken}` } }).catch(() => null);
+  // 404: there was nothing stored.
+  return !!res && (res.ok || res.status === 404);
 }
 
 type Callbacks = {

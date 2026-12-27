@@ -40,3 +40,18 @@ test("a note typed just before leaving the audio audit is saved", async ({ page 
   await page.getByRole("button", { name: /song/i }).first().click();
   await expect(page.getByLabel("Note", { exact: true })).toHaveValue("kick is late", { timeout: 30_000 });
 });
+
+test("a live link that couldn't be stopped is not reported as stopped", async ({ page }) => {
+  await songWithANote(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Share & export" }).click();
+  const panel = page.getByRole("dialog", { name: "Share and export notes" });
+  await panel.getByRole("button", { name: "Start live link" }).click();
+  await expect(page.getByTestId("live-status")).toHaveText("Live · synced");
+  const link = await panel.getByLabel("Live link").inputValue();
+  await page.route("**/api/live/**", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));
+  page.once("dialog", (d) => void d.accept());
+  await panel.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(panel.getByText("Couldn't stop the live link")).toBeVisible();
+  await expect(panel.getByLabel("Live link")).toHaveValue(link);
+});

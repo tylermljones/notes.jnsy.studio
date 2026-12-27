@@ -25,8 +25,8 @@ type Props = {
   onMerge: (file: NotesFile) => MergeResult;
   /** Share this session by a live link. Returns the link's key. */
   onStartLive: () => string;
-  /** Stop the live link for everyone. */
-  onStopLive: () => Promise<void>;
+  /** Stop the live link for everyone. False if it couldn't be stopped. */
+  onStopLive: () => Promise<boolean>;
 };
 
 /** Save bytes or text as a download. */
@@ -128,8 +128,7 @@ export function ShareMenu({ project, onMerge, onStartLive, onStopLive }: Props) 
   };
   const stopLive = async () => {
     if (!window.confirm("Stop this live link for everyone? The notes stay in each person's session, they just stop syncing.")) return;
-    await onStopLive();
-    setStatus("Live link stopped. Your notes are still here.");
+    setStatus((await onStopLive()) ? "Live link stopped. Your notes are still here." : "Couldn't stop the live link. Check you're online and try again.");
   };
 
   const importFile = async (f: File) => {

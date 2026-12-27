@@ -45,9 +45,12 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
     return key;
   };
   const stopLive = async () => {
-    const key = project.live?.key;
+    const live = project.live;
     setProject((p) => ({ ...p, live: undefined }));
-    if (key) await endLive(key);
+    if (!live || (await endLive(live.key))) return true;
+    // The server still has the copy, so keep the link: without it there'd be no way to try again.
+    setProject((p) => (p.live ? p : { ...p, live }));
+    return false;
   };
   const { mix, notes } = project;
   const stems = useMemo(() => [...project.stems].sort((a, b) => a.order - b.order), [project.stems]);
