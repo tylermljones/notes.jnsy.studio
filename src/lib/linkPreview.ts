@@ -129,6 +129,8 @@ function checkTarget(url: URL): void {
 function once(url: URL, accept: string, maxBytes: number, truncate: boolean): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const client = url.protocol === "https:" ? https : http;
+    // The socket's own timeout only counts silence, so a page that trickles in needs a limit on the whole request.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const req = client.request(
       url,
       {
@@ -165,6 +167,8 @@ function once(url: URL, accept: string, maxBytes: number, truncate: boolean): Pr
     );
     req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error("Timed out.")));
     req.on("error", reject);
+    deadline = setTimeout(() => req.destroy(new Error("Timed out.")), TIMEOUT_MS);
+    req.on("close", () => clearTimeout(deadline));
     req.end();
   });
 }
@@ -204,18 +208,44 @@ const tidy = (s: string | undefined, max: number) => {
   return text ? text.slice(0, max) : undefined;
 };
 
+// The pages are chosen by strangers, so these walk the text once. A single regex for a whole tag or title
+// rescans the rest of the page from every unfinished one, which takes minutes on a page built to do that.
+
+function metaTags(html: string): string[] {
+  const tags: string[] = [];
+  const open = /<meta\b/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const end = html.indexOf(">", m.index);
+    if (end < 0) break;
+    tags.push(html.slice(m.index, end + 1));
+    open.lastIndex = end + 1;
+  }
+  return tags;
+}
+
+/** What's inside the first <title>, or undefined if there isn't a finished one. */
+function titleOf(text: string): string | undefined {
+  const start = text.search(/<title/i);
+  const from = start < 0 ? -1 : text.indexOf(">", start) + 1;
+  if (from <= 0) return undefined;
+  const close = /<\/title>/gi;
+  close.lastIndex = from;
+  const end = close.exec(text);
+  return end ? text.slice(from, end.index) : undefined;
+}
+
 /** The meta tags we care about, from the start of a page. */
 export function readMeta(html: string, base: string): { title?: string; site?: string; image?: string; bandcamp?: string; pins?: number } {
   const meta = new Map<string, string>();
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of metaTags(html)) {
     const attrs: Record<string, string> = {};
-    for (const m of tag.matchAll(/([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+    for (const m of tag.matchAll(/(?<![a-zA-Z:_-])([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
       attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
     }
     const key = (attrs.property ?? attrs.name ?? "").toLowerCase();
     if (key && attrs.content !== undefined && !meta.has(key)) meta.set(key, attrs.content);
   }
-  const pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const pageTitle = titleOf(html);
   const imageRef = meta.get("og:image") ?? meta.get("og:image:url") ?? meta.get("twitter:image");
   let image: string | undefined;
   if (imageRef) {
@@ -261,7 +291,7 @@ export function pinterestBoardFeed(url: string): string | null {
 export function readBoardFeed(xml: string): { title?: string; images: string[] } {
   const cdata = (s: string) => s.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1");
   const head = xml.split(/<item>/i)[0];
-  const title = tidy(cdata(head.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? ""), 120);
+  const title = tidy(cdata(titleOf(head) ?? ""), 120);
   const images: string[] = [];
   for (const m of xml.matchAll(/(?:<|&lt;)img\s+src=(?:&quot;|")(https:\/\/i\.pinimg\.com\/[A-Za-z0-9/_.-]+)(?:&quot;|")/gi)) {
     // The feed gives small 236 pixel pictures. The 474 size is the next one up and looks better in a collage.
