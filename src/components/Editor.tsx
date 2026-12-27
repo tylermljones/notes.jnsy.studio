@@ -55,14 +55,37 @@ export function Editor({ project: initial, engine, warnings: initialWarnings, on
 
   // Debounced save whenever the project changes.
   const first = useRef(true);
+  const unsaved = useRef<Project | null>(null);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    const t = setTimeout(() => void saveProject(project), 300);
+    unsaved.current = project;
+    const t = setTimeout(() => {
+      unsaved.current = null;
+      void saveProject(project);
+    }, 300);
     return () => clearTimeout(t);
   }, [project]);
+
+  // Don't lose the last edit when the editor closes or the page is hidden inside that short wait.
+  useEffect(() => {
+    const flush = () => {
+      if (unsaved.current) void saveProject(unsaved.current);
+      unsaved.current = null;
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   // Older sessions can carry per-stem volume, mute and solo from before they were removed: keep them as they were.
   useEffect(() => {

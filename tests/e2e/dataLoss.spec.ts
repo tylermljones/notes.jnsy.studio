@@ -30,3 +30,13 @@ test("adding the first draft keeps audit notes already written", async ({ page }
   await expect(page.locator("#stage-draft").getByText("build.zip")).toBeVisible();
   await expect(audit.getByLabel("Audit note 1", { exact: true })).toHaveValue("Onboarding is too long");
 });
+
+test("a note typed just before leaving the audio audit is saved", async ({ page }) => {
+  await songWithANote(page);
+  await page.waitForTimeout(800);
+  // Type and leave at once, well inside the save delay.
+  await page.getByLabel("Note", { exact: true }).fill("kick is late");
+  await page.getByRole("button", { name: "← Library" }).click();
+  await page.getByRole("button", { name: /song/i }).first().click();
+  await expect(page.getByLabel("Note", { exact: true })).toHaveValue("kick is late", { timeout: 30_000 });
+});
